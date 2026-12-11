@@ -1,0 +1,195 @@
+@import "tailwindcss";
+
+:root {
+  --bg-workshop: #EDEAE2;
+  --bg-backdrop: #E2DDD3;
+  --surface: #F5F3EE;
+  --surface-recessed: #E3DFD5;
+  --socket: #E4E0D7;
+  --divider: #D8D4CA;
+  --ruler: #CFCBC0;
+  --ink: #1B1C1E;
+  --ink-secondary: #6E6C66;
+  --accent: #FF5A1F;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background-color: var(--bg-workshop);
+  color: var(--ink);
+  font-family: 'Golos Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-backdrop {
+  width: 100%;
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--bg-workshop);
+  overflow: hidden;
+}
+
+.workshop-shell {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  background-color: var(--bg-workshop);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Pure CSS millimeter edge scales: zero DOM nodes, pointer-events: none */
+.workshop-shell::before,
+.workshop-shell::after {
+  content: '';
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 46px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+  width: 10px;
+  pointer-events: none;
+  z-index: 5;
+  background-repeat: repeat-y;
+}
+
+.workshop-shell[data-max='true']::before,
+.workshop-shell[data-max='true']::after {
+  top: calc(env(safe-area-inset-top, 0px) + 28px);
+}
+
+.workshop-shell::before {
+  left: 0;
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      var(--ruler) 0px,
+      var(--ruler) 1px,
+      transparent 1px,
+      transparent 20px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      var(--ruler) 0px,
+      var(--ruler) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+  background-size:
+    10px 20px,
+    5px 4px;
+  background-position:
+    left top,
+    left top;
+}
+
+.workshop-shell::after {
+  right: 0;
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      var(--ruler) 0px,
+      var(--ruler) 1px,
+      transparent 1px,
+      transparent 20px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      var(--ruler) 0px,
+      var(--ruler) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+  background-size:
+    10px 20px,
+    5px 4px;
+  background-position:
+    right top,
+    right top;
+}
+
+@media (min-width: 481px) {
+  body {
+    background-color: var(--bg-backdrop);
+  }
+
+  .app-backdrop {
+    background-color: var(--bg-backdrop);
+    padding: 12px;
+  }
+
+  .workshop-shell {
+    max-width: 430px;
+    height: min(100dvh, 880px);
+    border-radius: 24px;
+    border: 1px solid var(--divider);
+    box-shadow: 0 20px 48px rgba(27, 28, 30, 0.12);
+  }
+}
+
+.item-locked {
+  opacity: 0.28;
+  filter: brightness(0);
+}
+
+.tactile-btn {
+  transition: transform 80ms ease, opacity 120ms ease;
+}
+
+.tactile-btn:active {
+  transform: translateY(1px) scale(0.988);
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: toastSlideIn 190ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes pulseDot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+
+.animate-dot-pulse {
+  animation: pulseDot 1.2s ease-in-out infinite;
+}
