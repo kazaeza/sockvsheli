@@ -137,6 +137,16 @@ export class GameEngine {
   private lastReportedDanger = -1;
   private lastDangerBeepSec = 4;
 
+  private epicReveal = {
+    active: false,
+    level: 5,
+    bodyId: -1,
+    x: CANVAS_LOGICAL_W * 0.5,
+    y: BOX_METRICS.top + BOX_METRICS.height * 0.5,
+    elapsedMs: 0,
+    durationMs: 1550,
+  };
+
   private readonly pendingMerges: PendingMergePair[] = [];
   private readonly renderBodiesBuf: RenderBody[] = [];
 
@@ -561,6 +571,9 @@ export class GameEngine {
     this.dangerMs = 0;
     this.lastReportedDanger = -1;
     this.lastDangerBeepSec = 4;
+    this.epicReveal.active = false;
+    this.epicReveal.bodyId = -1;
+    this.epicReveal.elapsedMs = 0;
     this.isGameOver = false;
     this.paused = false;
     this.isDragging = false;
@@ -695,6 +708,20 @@ export class GameEngine {
     const dtMs = Math.min(Math.max(rawDelta, 0), MAX_FRAME_DELTA_MS);
 
     if (!this.paused && !this.isGameOver) {
+      let timeScale = 1;
+      if (this.epicReveal.active) {
+        this.epicReveal.elapsedMs += dtMs;
+        const revealT = Math.min(1, this.epicReveal.elapsedMs / this.epicReveal.durationMs);
+        if (revealT >= 1) {
+          this.epicReveal.active = false;
+        } else if (revealT < 0.45) {
+          timeScale = 0.22;
+        } else {
+          const u = (revealT - 0.45) / 0.55;
+          timeScale = 0.22 + 0.78 * u * u;
+        }
+      }
+
       const keyboardDir = (this.keyRightHeld ? 1 : 0) - (this.keyLeftHeld ? 1 : 0);
       const desiredTilt =
         this.debugTiltOverride !== null
@@ -714,7 +741,7 @@ export class GameEngine {
       this.engine.gravity.x = BASE_GRAVITY * Math.sin(gravAngle);
       this.engine.gravity.y = BASE_GRAVITY * Math.cos(gravAngle);
 
-      this.accumulator += dtMs;
+      this.accumulator += dtMs * timeScale;
       while (this.accumulator >= FIXED_STEP_MS) {
         Matter.Engine.update(this.engine, FIXED_STEP_MS);
         this.accumulator -= FIXED_STEP_MS;
@@ -722,9 +749,9 @@ export class GameEngine {
         this.processMergeQueue(now);
       }
 
-      this.updateSpawnAnimations(dtMs);
+      this.updateSpawnAnimations(dtMs * (0.45 + 0.55 * timeScale));
       this.updateDangerState(now, dtMs);
-      this.renderer.updateEffects(dtMs / 1000);
+      this.renderer.updateEffects((dtMs / 1000) * (0.45 + 0.55 * timeScale));
     } else if (!this.paused && this.isGameOver) {
       this.renderer.updateEffects(dtMs / 1000);
     }
@@ -886,8 +913,49 @@ export class GameEngine {
       }
 
       this.renderer.spawnMergeFx(safeX, safeY, nextLevel, totalPoints, this.comboCount);
-      this.renderer.spawnHappyFace(safeX, safeY - 22, nextLevel, this.comboCount, now, false);
+      if (nextLevel === HELI_LEVEL || nextLevel === PS5_LEVEL) {
+        this.startEpicReveal(nextLevel, mergedBody, now);
+      } else {
+        this.renderer.spawnHappyFace(safeX, safeY - 22, nextLevel, this.comboCount, now, false);
+      }
     }
+  }
+
+  private startEpicReveal(level: number, trophyBody: Matter.Body, now: number): void {
+    this.epicReveal.active = true;
+    this.epicReveal.level = level;
+    this.epicReveal.bodyId = trophyBody.id;
+    this.epicReveal.x = trophyBody.position.x;
+    this.epicReveal.y = trophyBody.position.y;
+    this.epicReveal.elapsedMs = 0;
+    this.epicReveal.durationMs = level >= PS5_LEVEL ? 2100 : 1550;
+
+    // Gentle radial shockwave push so nearby items drift apart in slow-mo
+    const cx = trophyBody.position.x;
+    const cy = trophyBody.position.y;
+    const radius = 180;
+    const bodies = Matter.Composite.allBodies(this.engine.world);
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      if (b.isStatic || b.id === trophyBody.id) continue;
+      const dx = b.position.x - cx;
+      const dy = b.position.y - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1 && dist < radius) {
+        const strength = (1 - dist / radius) * (level >= PS5_LEVEL ? 5.5 : 4.2);
+        const speed = 1.6 + strength;
+        Matter.Body.setVelocity(b, {
+          x: b.velocity.x + (dx / dist) * speed,
+          y: b.velocity.y + (dy / dist) * speed - 1.2,
+        });
+      }
+    }
+
+    this.shakeAmp = level >= PS5_LEVEL ? 8 : 5.5;
+    this.shakePhase = 0;
+
+    // Offset happy face above-right of the spotlight trophy so both shine cleanly
+    this.renderer.spawnHappyFace(cx + 56, cy - 68, level, this.comboCount, now, true);
   }
 
   private addScore(points: number): void {
@@ -903,13 +971,14 @@ export class GameEngine {
     const bodies = Matter.Composite.allBodies(this.engine.world);
     for (let i = 0; i < bodies.length; i++) {
       const p = bodies[i].plugin as ItemPluginData | undefined;
-      if (p?.isItem && p.spawnAgeMs < 320) {
-        p.spawnAgeMs = Math.min(320, p.spawnAgeMs + dtMs);
+      if (p?.isItem && p.spawnAgeMs < 1200) {
+        p.spawnAgeMs = Math.min(1200, p.spawnAgeMs + dtMs);
       }
     }
   }
 
   private updateDangerState(now: number, dtMs: number): void {
+    if (this.epicReveal.active) return;
     const bodies = Matter.Composite.allBodies(this.engine.world);
     let anyOverflow = false;
 
@@ -980,8 +1049,21 @@ export class GameEngine {
     return minY;
   }
 
-  private computePopScale(ageMs: number, fromMerge: boolean): number {
-    if (!fromMerge || ageMs >= 260) return 1;
+  private computePopScale(ageMs: number, fromMerge: boolean, level: number): number {
+    if (!fromMerge) return 1;
+    if (level >= PS5_LEVEL) {
+      if (ageMs >= 1050) return 1;
+      const t = ageMs / 1050;
+      const decay = Math.exp(-4.2 * t);
+      return 1 + decay * (-0.9 * Math.cos(t * Math.PI * 2.2) + 0.35 * Math.sin(t * Math.PI * 2.2));
+    }
+    if (level === HELI_LEVEL) {
+      if (ageMs >= 780) return 1;
+      const t = ageMs / 780;
+      const decay = Math.exp(-4.6 * t);
+      return 1 + decay * (-0.85 * Math.cos(t * Math.PI * 2.3) + 0.28 * Math.sin(t * Math.PI * 2.3));
+    }
+    if (ageMs >= 260) return 1;
     const t = ageMs / 260;
     // Elastic overshoot spring: starts at 0.55 -> overshoots to ~1.16 -> settles at 1.0
     const decay = Math.exp(-5.5 * t);
@@ -991,6 +1073,7 @@ export class GameEngine {
   private renderFrame(now: number): void {
     const bodies = Matter.Composite.allBodies(this.engine.world);
     let count = 0;
+    let spotlightIndex = -1;
 
     for (let i = 0; i < bodies.length; i++) {
       const b = bodies[i];
@@ -998,7 +1081,13 @@ export class GameEngine {
       const p = b.plugin as ItemPluginData | undefined;
       if (!p?.isItem) continue;
 
-      const scale = this.computePopScale(p.spawnAgeMs, p.fromMerge);
+      if (this.epicReveal.active && b.id === this.epicReveal.bodyId) {
+        spotlightIndex = count;
+        this.epicReveal.x = b.position.x;
+        this.epicReveal.y = b.position.y;
+      }
+
+      const scale = this.computePopScale(p.spawnAgeMs, p.fromMerge, p.level);
       const isOverflowing =
         !p.merged && now - p.createdAt >= p.graceMs && b.bounds.min.y < BOX_METRICS.dangerLineY;
       if (count < this.renderBodiesBuf.length) {
@@ -1051,6 +1140,16 @@ export class GameEngine {
       shakeOffsetY,
       tiltNorm: this.tiltNorm,
       nowMs: now,
+      epicReveal: {
+        active: this.epicReveal.active,
+        level: this.epicReveal.level,
+        bodyIndex: spotlightIndex,
+        x: this.epicReveal.x,
+        y: this.epicReveal.y,
+        progress: this.epicReveal.active
+          ? Math.min(1, this.epicReveal.elapsedMs / this.epicReveal.durationMs)
+          : 0,
+      },
     });
   }
 
@@ -1087,7 +1186,7 @@ export class GameEngine {
       triggerHeliUnlock: () => {
         const cx = CANVAS_LOGICAL_W * 0.5;
         const cy = BOX_METRICS.top + BOX_METRICS.height * 0.52;
-        this.createItemBody(HELI_LEVEL, cx, cy, MERGE_GRACE_MS, true);
+        const body = this.createItemBody(HELI_LEVEL, cx, cy, MERGE_GRACE_MS, true);
         if (this.maxLevelReached < HELI_LEVEL) this.maxLevelReached = HELI_LEVEL;
         const isFirstEver = !this.unlockedSet.has(HELI_LEVEL);
         this.unlockedSet.add(HELI_LEVEL);
@@ -1099,11 +1198,12 @@ export class GameEngine {
         );
         this.renderer.spawnMergeFx(cx, cy, HELI_LEVEL, ITEMS_CONFIG[HELI_LEVEL].mergeScore, 3);
         this.sound.playHelicopterUnlock();
+        this.startEpicReveal(HELI_LEVEL, body, performance.now());
       },
       triggerPs5Unlock: () => {
         const cx = CANVAS_LOGICAL_W * 0.5;
         const cy = BOX_METRICS.top + BOX_METRICS.height * 0.54;
-        this.createItemBody(PS5_LEVEL, cx, cy, MERGE_GRACE_MS, true);
+        const body = this.createItemBody(PS5_LEVEL, cx, cy, MERGE_GRACE_MS, true);
         this.maxLevelReached = PS5_LEVEL;
         const isFirstEver = !this.unlockedSet.has(PS5_LEVEL);
         this.unlockedSet.add(PS5_LEVEL);
@@ -1116,6 +1216,7 @@ export class GameEngine {
         );
         this.renderer.spawnMergeFx(cx, cy, PS5_LEVEL, ITEMS_CONFIG[PS5_LEVEL].mergeScore, 3);
         this.sound.playPs5Unlock();
+        this.startEpicReveal(PS5_LEVEL, body, performance.now());
       },
       setTilt: (norm: number | null) => {
         if (norm === null) {

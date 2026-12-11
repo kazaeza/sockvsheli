@@ -14,6 +14,15 @@ export interface RenderBody {
   isOverflowing: boolean;
 }
 
+export interface EpicRevealRenderState {
+  active: boolean;
+  level: number;
+  bodyIndex: number;
+  x: number;
+  y: number;
+  progress: number;
+}
+
 export interface RenderState {
   bodies: readonly RenderBody[];
   aimX: number;
@@ -27,6 +36,7 @@ export interface RenderState {
   shakeOffsetY: number;
   tiltNorm: number;
   nowMs: number;
+  epicReveal: EpicRevealRenderState;
 }
 
 interface Particle {
@@ -66,7 +76,7 @@ interface FloatingLabel {
   life: number;
 }
 
-const PARTICLE_POOL_SIZE = 40;
+const PARTICLE_POOL_SIZE = 48;
 const STARBURST_POOL_SIZE = 8;
 const LABEL_POOL_SIZE = 10;
 
@@ -81,6 +91,7 @@ const FALLBACK_COLORS = [
 ];
 
 const PARTICLE_PALETTE = ['#FF5A1F', '#FF9F1C', '#FFD166', '#1B1C1E', '#FFF8EC'];
+const PS5_PARTICLE_PALETTE = ['#FF5A1F', '#38BDF8', '#FFD166', '#FFFFFF', '#7DD3FC'];
 
 export class CanvasRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -232,8 +243,8 @@ export class CanvasRenderer {
     this.happyFaceFx.x = clampedX;
     this.happyFaceFx.y = clampedY;
     this.happyFaceFx.age = 0;
-    this.happyFaceFx.life = level >= 5 ? 1.25 : 1.0;
-    this.happyFaceFx.size = level >= 5 ? 104 : 78;
+    this.happyFaceFx.life = level >= 6 ? 1.75 : level === 5 ? 1.5 : 1.0;
+    this.happyFaceFx.size = level >= 5 ? 112 : 78;
     this.happyFaceFx.tilt = (Math.random() - 0.5) * 0.24;
   }
 
@@ -245,33 +256,39 @@ export class CanvasRenderer {
     combo: number
   ): void {
     const isPs5 = level >= 6;
+    const isHeli = level === 5;
     const isGrand = level >= 5 || combo >= 3;
-    const count = isPs5 ? 22 : isGrand ? 16 : 9;
-    this.emitParticles(x, y, count, isPs5 ? 250 : isGrand ? 220 : 145);
+    const count = isPs5 ? 36 : isHeli ? 26 : isGrand ? 16 : 9;
+    const speed = isPs5 ? 210 : isHeli ? 175 : isGrand ? 220 : 145;
+    const palette = isPs5 ? PS5_PARTICLE_PALETTE : PARTICLE_PALETTE;
+    const lifeMin = isPs5 ? 1.25 : isHeli ? 1.0 : 0.36;
+    const lifeSpan = isPs5 ? 0.6 : isHeli ? 0.45 : 0.32;
+
+    this.emitParticles(x, y, count, speed, palette, lifeMin, lifeSpan);
 
     this.emitStarburst(
       x,
       y,
-      isPs5 ? 118 : isGrand ? 96 : 54 + level * 8,
-      isPs5 ? 0.78 : isGrand ? 0.68 : 0.44,
+      isPs5 ? 132 : isHeli ? 108 : isGrand ? 96 : 54 + level * 8,
+      isPs5 ? 1.15 : isHeli ? 0.92 : isGrand ? 0.68 : 0.44,
       isGrand
     );
 
     const clampedX = Math.max(BOX_METRICS.left + 48, Math.min(BOX_METRICS.right - 48, x));
     if (scoreGain > 0) {
-      this.emitLabel(clampedX, y - 16, `+${scoreGain}`, false, 0.78);
+      this.emitLabel(clampedX, y - 16, `+${scoreGain}`, false, isGrand ? 1.1 : 0.78);
     }
     if (combo >= 2) {
       const pillX = Math.max(BOX_METRICS.left + 64, Math.min(BOX_METRICS.right - 64, x + 28));
-      this.emitLabel(pillX, y - 44, `COMBO ×${combo}`, true, 1.05);
+      this.emitLabel(pillX, y - 44, `COMBO ×${combo}`, true, isGrand ? 1.3 : 1.05);
     }
   }
 
   public spawnDoubleHeliSalute(x: number, y: number, scoreGain: number): void {
-    this.emitParticles(x, y, 28, 280);
-    this.emitStarburst(x, y, 132, 0.85, true);
+    this.emitParticles(x, y, 36, 250, PS5_PARTICLE_PALETTE, 1.1, 0.55);
+    this.emitStarburst(x, y, 136, 1.05, true);
     const clampedX = Math.max(BOX_METRICS.left + 76, Math.min(BOX_METRICS.right - 76, x));
-    this.emitLabel(clampedX, y - 44, `САЛЮТ +${scoreGain}`, true, 1.35);
+    this.emitLabel(clampedX, y - 44, `САЛЮТ +${scoreGain}`, true, 1.5);
   }
 
   public spawnComboPill(x: number, y: number, combo: number): void {
@@ -279,7 +296,15 @@ export class CanvasRenderer {
     this.emitLabel(clampedX, y, `COMBO ×${combo}`, true, 1.05);
   }
 
-  private emitParticles(x: number, y: number, count: number, maxSpeed: number): void {
+  private emitParticles(
+    x: number,
+    y: number,
+    count: number,
+    maxSpeed: number,
+    palette: readonly string[] = PARTICLE_PALETTE,
+    lifeMin = 0.36,
+    lifeSpan = 0.32
+  ): void {
     let spawned = 0;
     for (let i = 0; i < PARTICLE_POOL_SIZE && spawned < count; i++) {
       const p = this.particles[i];
@@ -292,10 +317,10 @@ export class CanvasRenderer {
       p.vx = Math.cos(angle) * speed;
       p.vy = Math.sin(angle) * speed - 35;
       p.size = 3.5 + Math.random() * 4.5;
-      p.color = PARTICLE_PALETTE[spawned % PARTICLE_PALETTE.length];
+      p.color = palette[spawned % palette.length];
       p.shape = (spawned % 3) as 0 | 1 | 2;
       p.age = 0;
-      p.life = 0.36 + Math.random() * 0.32;
+      p.life = lifeMin + Math.random() * lifeSpan;
       p.angle = Math.random() * Math.PI * 2;
       p.spin = (Math.random() - 0.5) * 10;
       spawned++;
@@ -680,12 +705,23 @@ export class CanvasRenderer {
     // 5. Starbursts behind/around items (drawn before top foreground pops)
     this.drawStarbursts(ctx);
 
-    // 6. Physics bodies
+    // 6. Physics bodies (skip spotlight body when epic reveal is active so it renders above vignette)
+    const spotlightIdx = state.epicReveal.active ? state.epicReveal.bodyIndex : -1;
     for (let i = 0; i < state.bodies.length; i++) {
+      if (i === spotlightIdx) continue;
       const b = state.bodies[i];
       this.drawItem(ctx, b.level, b.x, b.y, b.angle, b.scale);
       if (b.isOverflowing && state.dangerProgress > 0.01) {
         this.drawOverflowRing(ctx, b.level, b.x, b.y, b.scale, state.dangerProgress, state.nowMs);
+      }
+    }
+
+    // 6b. Epic Spotlight Vignette, Sunburst Rays & Spotlighted Trophy Body
+    if (state.epicReveal.active) {
+      this.drawEpicRevealBackdrop(ctx, state.epicReveal);
+      if (spotlightIdx >= 0 && spotlightIdx < state.bodies.length) {
+        const sb = state.bodies[spotlightIdx];
+        this.drawItem(ctx, sb.level, sb.x, sb.y, sb.angle, sb.scale);
       }
     }
 
@@ -718,6 +754,11 @@ export class CanvasRenderer {
       ctx.restore();
 
       this.drawDangerPill(ctx, state.dangerProgress, state.dangerSecondsLeft, state.nowMs);
+    }
+
+    // 9c. Epic Milestone Title Plaque on top of front glass
+    if (state.epicReveal.active) {
+      this.drawEpicRevealBanner(ctx, state.epicReveal);
     }
 
     ctx.restore();
@@ -861,6 +902,182 @@ export class CanvasRenderer {
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawEpicRevealBackdrop(
+    ctx: CanvasRenderingContext2D,
+    reveal: EpicRevealRenderState
+  ): void {
+    const t = Math.max(0, Math.min(1, reveal.progress));
+    const isPs5 = reveal.level >= 6;
+    const peakVignette = isPs5 ? 0.54 : 0.42;
+
+    let env = 1;
+    if (t < 0.14) {
+      env = t / 0.14;
+    } else if (t > 0.68) {
+      env = Math.max(0, 1 - (t - 0.68) / 0.32);
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(BOX_METRICS.left, BOX_METRICS.top, BOX_METRICS.width, BOX_METRICS.height);
+    ctx.clip();
+
+    // 1. Box-clipped dramatic dark vignette
+    ctx.fillStyle = `rgba(27, 28, 30, ${(peakVignette * env).toFixed(3)})`;
+    ctx.fillRect(BOX_METRICS.left, BOX_METRICS.top, BOX_METRICS.width, BOX_METRICS.height);
+
+    // 2. Rotating sunburst rays + concentric technical reticle centered on trophy
+    ctx.save();
+    ctx.translate(reveal.x, reveal.y);
+    ctx.globalAlpha = env;
+
+    const rayCount = isPs5 ? 16 : 12;
+    const maxRayLen = isPs5 ? 255 : 210;
+    const rot = t * (isPs5 ? 1.15 : 0.85);
+    const raySpread = isPs5 ? 0.085 : 0.095;
+
+    ctx.save();
+    ctx.rotate(rot);
+    for (let i = 0; i < rayCount; i++) {
+      const a = (i * Math.PI * 2) / rayCount;
+      let color = i % 2 === 0 ? 'rgba(255, 90, 31, 0.30)' : 'rgba(255, 209, 102, 0.22)';
+      if (isPs5) {
+        if (i % 3 === 0) color = 'rgba(56, 189, 248, 0.30)';
+        else if (i % 3 === 1) color = 'rgba(255, 90, 31, 0.28)';
+        else color = 'rgba(255, 209, 102, 0.22)';
+      }
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a - raySpread) * maxRayLen, Math.sin(a - raySpread) * maxRayLen);
+      ctx.lineTo(Math.cos(a + raySpread) * maxRayLen, Math.sin(a + raySpread) * maxRayLen);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 3. Staggered expanding crisp geometric rings
+    const ringColors = isPs5
+      ? ['#38BDF8', '#FF5A1F', '#FFD166', '#FFFFFF']
+      : ['#FF5A1F', '#FFD166', '#FFFFFF'];
+    const baseExpand = isPs5 ? 185 : 152;
+    for (let r = 0; r < ringColors.length; r++) {
+      const localT = Math.max(0, Math.min(1, (t - r * 0.1) / 0.78));
+      if (localT <= 0) continue;
+      const easeOut = 1 - Math.pow(1 - localT, 3);
+      const radius = 28 + easeOut * baseExpand;
+      const ringAlpha = (1 - localT) * 0.85;
+      ctx.strokeStyle = ringColors[r];
+      ctx.globalAlpha = env * ringAlpha;
+      ctx.lineWidth = r === 0 ? 2.6 : 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 4. Precision reticle crosshair / double diamond + trophy halo
+    ctx.globalAlpha = env * 0.85;
+    const haloRadius = isPs5 ? 88 : 78;
+    ctx.strokeStyle = isPs5 ? '#38BDF8' : '#FF5A1F';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, haloRadius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1.25;
+    if (isPs5) {
+      // Rotating double diamond geometric reticle
+      for (let d = 0; d < 2; d++) {
+        ctx.save();
+        ctx.rotate(rot * (d === 0 ? 1.4 : -1.1) + (d * Math.PI) / 4);
+        const side = haloRadius * (d === 0 ? 1.38 : 1.18);
+        ctx.strokeRect(-side * 0.5, -side * 0.5, side, side);
+        ctx.restore();
+      }
+    } else {
+      // Precision reticle ticks around Heli
+      ctx.save();
+      ctx.rotate(-rot * 0.9);
+      const rIn = haloRadius + 6;
+      const rOut = haloRadius + 16;
+      for (let k = 0; k < 4; k++) {
+        const a = (k * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * rIn, Math.sin(a) * rIn);
+        ctx.lineTo(Math.cos(a) * rOut, Math.sin(a) * rOut);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  private drawEpicRevealBanner(
+    ctx: CanvasRenderingContext2D,
+    reveal: EpicRevealRenderState
+  ): void {
+    const t = Math.max(0, Math.min(1, reveal.progress));
+    const isPs5 = reveal.level >= 6;
+
+    let alpha = 1;
+    let scale = 1;
+    if (t < 0.14) {
+      const p = t / 0.14;
+      alpha = p;
+      scale = 0.88 + 0.12 * (1 - (1 - p) * (1 - p));
+    } else if (t > 0.75) {
+      alpha = Math.max(0, 1 - (t - 0.75) / 0.25);
+    }
+    if (alpha <= 0.01) return;
+
+    const cx = CANVAS_LOGICAL_W * 0.5;
+    const cy = BOX_METRICS.top + 48;
+    const w = isPs5 ? 256 : 236;
+    const h = 54;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+
+    this.roundedRectPath(ctx, -w * 0.5, -h * 0.5, w, h, 14);
+    ctx.fillStyle = '#1B1C1E';
+    ctx.fill();
+    ctx.strokeStyle = isPs5 ? '#38BDF8' : '#FF5A1F';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    if (isPs5) {
+      this.roundedRectPath(ctx, -w * 0.5 + 3, -h * 0.5 + 3, w - 6, h - 6, 11);
+      ctx.strokeStyle = 'rgba(255, 90, 31, 0.72)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Main milestone headline
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '800 13px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isPs5 ? '07 · PLAYSTATION 5' : '06 · ВЕРТОЛЁТ', 0, -10);
+
+    // Vivid sub-pill
+    const subW = isPs5 ? 164 : 154;
+    const subH = 19;
+    this.roundedRectPath(ctx, -subW * 0.5, 3, subW, subH, 9.5);
+    ctx.fillStyle = '#FF5A1F';
+    ctx.fill();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 10px "JetBrains Mono", monospace';
+    ctx.fillText(isPs5 ? 'МЕГА-ПРИЗ ОТКРЫТ!' : 'ТЫ В РОЗЫГРЫШЕ!', 0, 13);
+
     ctx.restore();
   }
 

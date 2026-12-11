@@ -180,16 +180,31 @@ export class SoundEngine {
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    // Stylish 3-note OP-1 synthesizer chord (F4, A4, C5 -> bright lush fifth/major)
-    const chord = [349.23, 440.0, 523.25];
+    // Epic ~1.3s OP-1 brassy fanfare: warm sub-bass swell + staggered 4-note chord + octave chime
+    const subOsc = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(110, now);
+    subOsc.frequency.exponentialRampToValueAtTime(146.83, now + 0.85);
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.16, now + 0.14);
+    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.18);
+    subOsc.connect(subGain);
+    subGain.connect(ctx.destination);
+    subOsc.start(now);
+    subOsc.stop(now + 1.22);
+
+    const chord = [349.23, 440.0, 523.25, 659.25];
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(2400, now);
-    filter.frequency.exponentialRampToValueAtTime(1100, now + 0.72);
+    filter.Q.setValueAtTime(1.8, now);
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.exponentialRampToValueAtTime(2800, now + 0.36);
+    filter.frequency.exponentialRampToValueAtTime(900, now + 1.25);
     filter.connect(ctx.destination);
 
     chord.forEach((freq, idx) => {
-      const start = now + idx * 0.055;
+      const start = now + idx * 0.085;
       const oscA = ctx.createOscillator();
       const oscB = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -198,14 +213,14 @@ export class SoundEngine {
       oscA.frequency.setValueAtTime(freq, start);
 
       oscB.type = 'sawtooth';
-      oscB.frequency.setValueAtTime(freq * 1.004, start);
+      oscB.frequency.setValueAtTime(freq * 1.005, start);
 
       const sawGain = ctx.createGain();
-      sawGain.gain.setValueAtTime(0.28, start);
+      sawGain.gain.setValueAtTime(0.32, start);
 
       gain.gain.setValueAtTime(0.0008, start);
-      gain.gain.linearRampToValueAtTime(0.095, start + 0.028);
-      gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.68);
+      gain.gain.linearRampToValueAtTime(0.09, start + 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.98);
 
       oscA.connect(gain);
       oscB.connect(sawGain);
@@ -214,9 +229,23 @@ export class SoundEngine {
 
       oscA.start(start);
       oscB.start(start);
-      oscA.stop(start + 0.72);
-      oscB.stop(start + 0.72);
+      oscA.stop(start + 1.02);
+      oscB.stop(start + 1.02);
     });
+
+    // Crystalline octave chime tail
+    const chimeOsc = ctx.createOscillator();
+    const chimeGain = ctx.createGain();
+    const chimeStart = now + 0.34;
+    chimeOsc.type = 'sine';
+    chimeOsc.frequency.setValueAtTime(1046.5, chimeStart);
+    chimeGain.gain.setValueAtTime(0.0008, chimeStart);
+    chimeGain.gain.linearRampToValueAtTime(0.085, chimeStart + 0.03);
+    chimeGain.gain.exponentialRampToValueAtTime(0.0008, chimeStart + 0.92);
+    chimeOsc.connect(chimeGain);
+    chimeGain.connect(ctx.destination);
+    chimeOsc.start(chimeStart);
+    chimeOsc.stop(chimeStart + 0.96);
   }
 
   public playPs5Unlock(): void {
@@ -225,16 +254,43 @@ export class SoundEngine {
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    // Triumphant 4-note OP-1 arpeggio + warm fifth shimmer for PS5 unlock
-    const notes = [392.0, 493.88, 587.33, 783.99];
+    // Legendary ~1.75s console-boot + OP-1 cinema swell
+    const bassA = ctx.createOscillator();
+    const bassB = ctx.createOscillator();
+    const bassGain = ctx.createGain();
+    bassA.type = 'sine';
+    bassA.frequency.setValueAtTime(98.0, now);
+    bassA.frequency.exponentialRampToValueAtTime(130.81, now + 1.15);
+    bassB.type = 'triangle';
+    bassB.frequency.setValueAtTime(196.0, now);
+    bassB.frequency.exponentialRampToValueAtTime(261.63, now + 1.15);
+
+    const bassSubGain = ctx.createGain();
+    bassSubGain.gain.setValueAtTime(0.32, now);
+    bassGain.gain.setValueAtTime(0.001, now);
+    bassGain.gain.linearRampToValueAtTime(0.17, now + 0.18);
+    bassGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.65);
+
+    bassA.connect(bassGain);
+    bassB.connect(bassSubGain);
+    bassSubGain.connect(bassGain);
+    bassGain.connect(ctx.destination);
+    bassA.start(now);
+    bassB.start(now);
+    bassA.stop(now + 1.7);
+    bassB.stop(now + 1.7);
+
+    const notes = [392.0, 493.88, 587.33, 739.99, 783.99];
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(3200, now);
-    filter.frequency.exponentialRampToValueAtTime(1400, now + 0.92);
+    filter.Q.setValueAtTime(2.0, now);
+    filter.frequency.setValueAtTime(520, now);
+    filter.frequency.exponentialRampToValueAtTime(4200, now + 0.55);
+    filter.frequency.exponentialRampToValueAtTime(1100, now + 1.72);
     filter.connect(ctx.destination);
 
     notes.forEach((freq, idx) => {
-      const start = now + idx * 0.06;
+      const start = now + idx * 0.095;
       const oscA = ctx.createOscillator();
       const oscB = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -243,14 +299,14 @@ export class SoundEngine {
       oscA.frequency.setValueAtTime(freq, start);
 
       oscB.type = 'sine';
-      oscB.frequency.setValueAtTime(freq * 1.5, start);
+      oscB.frequency.setValueAtTime(freq * 2, start);
 
       const shimmerGain = ctx.createGain();
-      shimmerGain.gain.setValueAtTime(0.24, start);
+      shimmerGain.gain.setValueAtTime(0.28, start);
 
       gain.gain.setValueAtTime(0.0008, start);
-      gain.gain.linearRampToValueAtTime(0.11, start + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.86);
+      gain.gain.linearRampToValueAtTime(0.105, start + 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.0008, start + 1.32);
 
       oscA.connect(gain);
       oscB.connect(shimmerGain);
@@ -259,8 +315,8 @@ export class SoundEngine {
 
       oscA.start(start);
       oscB.start(start);
-      oscA.stop(start + 0.9);
-      oscB.stop(start + 0.9);
+      oscA.stop(start + 1.36);
+      oscB.stop(start + 1.36);
     });
   }
 

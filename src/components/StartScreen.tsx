@@ -18,157 +18,115 @@ export const StartScreen: React.FC<StartScreenProps> = ({
 }) => {
   return (
     <div
-      className="flex-1 min-h-0 flex flex-col justify-between px-4 pt-1 pb-2.5 overflow-hidden select-none"
+      className="flex-1 min-h-0 flex flex-col px-4 pt-0.5 pb-2.5 overflow-hidden select-none"
       data-testid="start-screen"
     >
-      {/* Top Copy Block */}
+      {/* Top Bold Copy Block */}
       <div className="shrink-0">
         <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#E3DFD5] text-[#6E6C66] font-mono-tabular text-[10px] font-semibold tracking-[0.06em] uppercase">
-          23 ФЕВРАЛЯ · ОПЕРАЦИЯ «ОБМЕН»
+          23 ФЕВРАЛЯ · СБОРКА ПОДАРКА
         </div>
 
         <h2
-          className="mt-1.5 font-extrabold text-[#1B1C1E] tracking-[-0.025em] leading-[1.05] uppercase"
-          style={{ fontSize: 'clamp(20px, 6vw, 26px)' }}
+          className="mt-1 font-extrabold text-[#1B1C1E] tracking-[-0.03em] leading-[1.02] uppercase"
+          style={{ fontSize: 'clamp(22px, 6.8vw, 30px)' }}
         >
-          НОСКИ, ПЕНА И ГЕЛЬ —
-          <br />
-          ЭТО НЕ ПОДАРОК.
+          ХВАТИТ ДАРИТЬ НОСКИ.
         </h2>
 
-        <p className="mt-1 text-[12px] sm:text-[13px] leading-[1.3] text-[#6E6C66]">
-          Сплавь дежурный хлам в Вертолёт или PS5 и залетай в розыгрыш.
+        <p className="mt-1 text-[12.5px] sm:text-[13.5px] leading-[1.25] text-[#6E6C66] font-medium">
+          Сплавь пену и гель — собери Вертолёт или PS5.
         </p>
       </div>
 
-      {/* Ironic 2-Stage Visual Scene */}
-      <div className="flex flex-col justify-center my-1.5 min-h-0 shrink">
-        {/* Stage 1: Meh / Bad gifts */}
-        <div className="bg-[#F5F3EE] border border-[#D8D4CA] rounded-2xl px-3 py-2 sm:py-2.5 flex items-center gap-2.5">
-          <div className="w-14 h-14 sm:w-[74px] sm:h-[74px] shrink-0 flex items-center justify-center">
-            <img
-              src="./assets/faces/face_meh.png"
-              alt="Опять носки..."
-              className="w-full h-full object-contain pointer-events-none"
-              draggable={false}
-            />
-          </div>
+      {/* GIANT Full-Bleed Diorama Frame */}
+      <div className="flex-1 min-h-0 my-2 relative rounded-2xl overflow-hidden border border-[#D8D4CA] bg-[#F5F2ED] flex items-end justify-center">
+        <img
+          src="./assets/intro_scene.jpg"
+          alt="От носка до вертолёта и PS5"
+          className="w-full h-full object-contain object-bottom pointer-events-none"
+          draggable={false}
+        />
 
-          <div className="min-w-0 flex-1 flex flex-col items-start">
-            <span className="px-2 py-0.5 rounded-md bg-[#E3DFD5] text-[#6E6C66] font-mono-tabular text-[9px] sm:text-[10px] font-semibold tracking-[0.05em] uppercase">
-              ОПЯТЬ ЭТО... · НЕ ПОДАРОК
-            </span>
+        {/* Crisp Corner Registration Marks */}
+        <span className="pointer-events-none absolute top-2 left-2 w-2.5 h-2.5 border-t border-l border-[#1B1C1E]/25" />
+        <span className="pointer-events-none absolute top-2 right-2 w-2.5 h-2.5 border-t border-r border-[#1B1C1E]/25" />
+        <span className="pointer-events-none absolute bottom-2 left-2 w-2.5 h-2.5 border-b border-l border-[#1B1C1E]/25" />
+        <span className="pointer-events-none absolute bottom-2 right-2 w-2.5 h-2.5 border-b border-r border-[#1B1C1E]/25" />
 
-            <div className="relative mt-1.5 flex items-center gap-2 sm:gap-3 px-1">
-              <img
-                src="./assets/items/sock.png"
-                alt="Носок"
-                className="w-9 h-9 sm:w-11 sm:h-11 object-contain opacity-80 pointer-events-none"
-                draggable={false}
-              />
-              <img
-                src="./assets/items/foam.png"
-                alt="Пена"
-                className="w-9 h-9 sm:w-11 sm:h-11 object-contain opacity-80 pointer-events-none"
-                draggable={false}
-              />
-              <img
-                src="./assets/items/gel.png"
-                alt="Гель"
-                className="w-9 h-9 sm:w-11 sm:h-11 object-contain opacity-80 pointer-events-none"
-                draggable={false}
-              />
-              <svg
-                viewBox="0 0 160 44"
-                className="absolute inset-0 w-full h-full pointer-events-none"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                <line
-                  x1="4"
-                  y1="38"
-                  x2="156"
-                  y2="6"
-                  stroke="#FF5A1F"
-                  strokeWidth="3.5"
-                  strokeLinecap="round"
-                  opacity="0.88"
-                />
-              </svg>
-            </div>
-          </div>
+        {/* Top-Left Goal Badge (sits in clean open wall space) */}
+        <div className="pointer-events-none absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#1B1C1E]/95 border border-[#FF5A1F] flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-[#FF5A1F] animate-dot-pulse shrink-0" />
+          <span className="font-mono-tabular text-[10px] font-bold tracking-[0.04em] text-white uppercase">
+            ЦЕЛЬ: ВЕРТОЛЁТ → PS5
+          </span>
         </div>
 
-        {/* Connector Pill */}
-        <div className="-my-2.5 z-10 self-center">
-          <div className="px-3 py-1 rounded-full bg-[#FF5A1F] text-white font-mono-tabular font-bold text-[10px] tracking-[0.05em] uppercase shadow-[0_3px_10px_rgba(255,90,31,0.28)]">
-            ↓ СЛИВАЙ ОДИНАКОВЫЕ ↓
-          </div>
-        </div>
-
-        {/* Stage 2: Happy / Real gifts */}
-        <div className="bg-[#1B1C1E] border-[1.5px] border-[#FF5A1F] rounded-2xl px-3 py-2 sm:py-2.5 flex items-center gap-2.5">
-          <div className="w-14 h-14 sm:w-[74px] sm:h-[74px] shrink-0 flex items-center justify-center">
-            <img
-              src="./assets/faces/face_happy.png"
-              alt="Нормальный подарок!"
-              className="w-full h-full object-contain pointer-events-none"
-              draggable={false}
-            />
-          </div>
-
-          <div className="min-w-0 flex-1 flex flex-col items-start">
-            <span className="px-2 py-0.5 rounded-full bg-[#FF5A1F] text-white font-mono-tabular text-[9px] sm:text-[10px] font-bold tracking-[0.05em] uppercase">
-              НОРМАЛЬНЫЙ ПОДАРОК
-            </span>
-
-            <div className="mt-1.5 flex items-center gap-1 sm:gap-1.5">
-              <img
-                src="./assets/items/drill.png"
-                alt="Дрель"
-                className="w-8 h-8 sm:w-10 sm:h-10 object-contain pointer-events-none"
-                draggable={false}
-              />
-              <span className="text-[#6E6C66] text-[10px] font-bold">→</span>
-              <img
-                src="./assets/items/console.png"
-                alt="Консоль"
-                className="w-8 h-8 sm:w-10 sm:h-10 object-contain pointer-events-none"
-                draggable={false}
-              />
-              <span className="text-[#6E6C66] text-[10px] font-bold">→</span>
-              <img
-                src="./assets/items/heli.png"
-                alt="Вертолёт"
-                className="w-9 h-9 sm:w-11 sm:h-11 object-contain pointer-events-none"
-                draggable={false}
-              />
-              <span className="text-[#FF5A1F] text-[10px] font-bold">→</span>
-              <img
-                src="./assets/items/ps5.png"
-                alt="PS5"
-                className="w-9 h-9 sm:w-11 sm:h-11 object-contain pointer-events-none"
-                draggable={false}
-              />
-            </div>
-          </div>
+        {/* Bottom-Left Crossed-Out Routine Gifts Tag */}
+        <div className="pointer-events-none absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#F5F3EE]/95 border border-[#D8D4CA] flex items-center gap-1.5">
+          <span className="font-mono-tabular text-[10px] font-bold tracking-[0.04em] text-[#FF5A1F] leading-none">
+            ✕
+          </span>
+          <span className="font-mono-tabular text-[10px] font-semibold tracking-[0.04em] text-[#1B1C1E] line-through decoration-[#FF5A1F] decoration-2 uppercase">
+            НОСКИ · ПЕНА · ГЕЛЬ
+          </span>
         </div>
       </div>
 
-      {/* Micro Mechanics Strip */}
-      <div className="border-y border-[#D8D4CA] py-1.5 text-center font-mono-tabular text-[10px] font-semibold tracking-[0.04em] text-[#6E6C66] uppercase shrink-0">
-        КИДАЙ СВЕРХУ · НАКЛОНЯЙ БОКС · НЕ ПЕРЕПОЛНИ
+      {/* Clear 1-Row Upgrade Formula Strip */}
+      <div className="shrink-0 bg-[#F5F3EE] border border-[#D8D4CA] rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-1">
+        <img
+          src="./assets/items/sock.png"
+          alt="Носок"
+          className="w-6 h-6 sm:w-7 sm:h-7 object-contain pointer-events-none"
+          draggable={false}
+        />
+        <span className="font-mono-tabular text-[11px] font-bold text-[#6E6C66]">+</span>
+        <img
+          src="./assets/items/sock.png"
+          alt="Носок"
+          className="w-6 h-6 sm:w-7 sm:h-7 object-contain pointer-events-none"
+          draggable={false}
+        />
+        <span className="font-mono-tabular text-[11px] font-bold text-[#FF5A1F]">→</span>
+        <img
+          src="./assets/items/foam.png"
+          alt="Пена"
+          className="w-6 h-6 sm:w-7 sm:h-7 object-contain pointer-events-none"
+          draggable={false}
+        />
+        <span className="font-mono-tabular text-[11px] font-bold text-[#6E6C66]">→</span>
+        <img
+          src="./assets/items/gel.png"
+          alt="Гель"
+          className="w-6 h-6 sm:w-7 sm:h-7 object-contain pointer-events-none"
+          draggable={false}
+        />
+        <span className="font-mono-tabular text-[11px] font-bold text-[#6E6C66]">…→</span>
+        <img
+          src="./assets/items/heli.png"
+          alt="Вертолёт"
+          className="w-7 h-7 sm:w-8 sm:h-8 object-contain pointer-events-none"
+          draggable={false}
+        />
+        <span className="font-mono-tabular text-[11px] font-bold text-[#FF5A1F]">→</span>
+        <img
+          src="./assets/items/ps5.png"
+          alt="PS5"
+          className="w-7 h-7 sm:w-8 sm:h-8 object-contain pointer-events-none"
+          draggable={false}
+        />
       </div>
 
-      {/* Bottom CTA Block */}
+      {/* Bottom Chunky CTA */}
       <div className="mt-2 shrink-0">
         <button
           type="button"
           onClick={onStart}
-          className="w-full h-[48px] sm:h-[52px] rounded-xl bg-[#FF5A1F] text-white font-bold text-[14px] sm:text-[15px] tracking-[0.03em] uppercase tactile-btn cursor-pointer"
+          className="w-full h-[48px] sm:h-[52px] rounded-xl bg-[#FF5A1F] text-white font-bold text-[13.5px] sm:text-[15px] tracking-[0.03em] uppercase tactile-btn cursor-pointer"
           data-testid="start-play-button"
         >
-          ПОГНАЛИ ЗА ВЕРТОЛЁТОМ
+          СОБРАТЬ НОРМАЛЬНЫЙ ПОДАРОК
         </button>
 
         <div className="mt-1.5 flex items-center justify-center gap-3 text-[11px] sm:text-[12px] text-[#6E6C66] leading-tight">
