@@ -367,6 +367,43 @@ export class SoundEngine {
     osc.stop(now + 0.014);
   }
 
+  public playDangerTick(urgency: number): void {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const clamped = Math.max(0, Math.min(2, Math.round(urgency)));
+    const freq = clamped === 0 ? 660 : clamped === 1 ? 820 : 1046;
+
+    const oscA = ctx.createOscillator();
+    const oscB = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    oscA.type = 'sine';
+    oscA.frequency.setValueAtTime(freq, now);
+    oscB.type = 'triangle';
+    oscB.frequency.setValueAtTime(freq * 1.5, now);
+
+    const triGain = ctx.createGain();
+    triGain.gain.setValueAtTime(0.25, now);
+
+    const peak = 0.055 + clamped * 0.018;
+    gain.gain.setValueAtTime(0.0008, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
+
+    oscA.connect(gain);
+    oscB.connect(triGain);
+    triGain.connect(gain);
+    gain.connect(ctx.destination);
+
+    oscA.start(now);
+    oscB.start(now);
+    oscA.stop(now + 0.048);
+    oscB.stop(now + 0.048);
+  }
+
   public destroy(): void {
     if (this.ctx) {
       this.ctx.close().catch(() => {});

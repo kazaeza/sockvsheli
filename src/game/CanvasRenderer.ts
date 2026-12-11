@@ -11,6 +11,7 @@ export interface RenderBody {
   angle: number;
   level: number;
   scale: number;
+  isOverflowing: boolean;
 }
 
 export interface RenderState {
@@ -91,10 +92,22 @@ export class CanvasRenderer {
 
   private readonly sprites: (HTMLImageElement | null)[] = [];
   private readonly spriteLoaded: boolean[] = [];
+  private happyFaceImg: HTMLImageElement | null = null;
+  private happyFaceLoaded = false;
 
   private readonly particles: Particle[] = [];
   private readonly starbursts: StarburstEffect[] = [];
   private readonly labels: FloatingLabel[] = [];
+  private readonly happyFaceFx = {
+    active: false,
+    x: 0,
+    y: 0,
+    age: 0,
+    life: 1.05,
+    size: 80,
+    tilt: 0,
+  };
+  private lastHappyFaceAt = -10000;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -169,6 +182,16 @@ export class CanvasRenderer {
       };
       img.src = ITEMS_CONFIG[i].sprite;
     }
+
+    const happyImg = new Image();
+    this.happyFaceImg = happyImg;
+    happyImg.onload = () => {
+      this.happyFaceLoaded = true;
+    };
+    happyImg.onerror = () => {
+      this.happyFaceLoaded = false;
+    };
+    happyImg.src = './assets/faces/face_happy.png';
   }
 
   public resize(): void {
@@ -185,6 +208,33 @@ export class CanvasRenderer {
     for (let i = 0; i < PARTICLE_POOL_SIZE; i++) this.particles[i].active = false;
     for (let i = 0; i < STARBURST_POOL_SIZE; i++) this.starbursts[i].active = false;
     for (let i = 0; i < LABEL_POOL_SIZE; i++) this.labels[i].active = false;
+    this.happyFaceFx.active = false;
+  }
+
+  public spawnHappyFace(
+    x: number,
+    y: number,
+    level: number,
+    combo: number,
+    nowMs: number,
+    force = false
+  ): void {
+    if (!force) {
+      if (level < 3 && combo < 2) return;
+      if (level < 5 && nowMs - this.lastHappyFaceAt < 2600) return;
+    }
+    this.lastHappyFaceAt = nowMs;
+
+    const clampedX = Math.max(BOX_METRICS.left + 56, Math.min(BOX_METRICS.right - 56, x));
+    const clampedY = Math.max(BOX_METRICS.top + 64, Math.min(BOX_METRICS.bottom - 56, y));
+
+    this.happyFaceFx.active = true;
+    this.happyFaceFx.x = clampedX;
+    this.happyFaceFx.y = clampedY;
+    this.happyFaceFx.age = 0;
+    this.happyFaceFx.life = level >= 5 ? 1.25 : 1.0;
+    this.happyFaceFx.size = level >= 5 ? 104 : 78;
+    this.happyFaceFx.tilt = (Math.random() - 0.5) * 0.24;
   }
 
   public spawnMergeFx(
@@ -332,6 +382,14 @@ export class CanvasRenderer {
       }
       l.y += l.vy * dtSec;
       l.vy *= 0.96;
+    }
+
+    if (this.happyFaceFx.active) {
+      this.happyFaceFx.age += dtSec;
+      this.happyFaceFx.y -= 26 * dtSec;
+      if (this.happyFaceFx.age >= this.happyFaceFx.life) {
+        this.happyFaceFx.active = false;
+      }
     }
   }
 
@@ -609,7 +667,7 @@ export class CanvasRenderer {
     ctx.drawImage(this.backCache, 0, 0, CANVAS_LOGICAL_W, CANVAS_LOGICAL_H);
 
     // 2. Danger dashed line at DANGER_LINE_Y
-    this.drawDangerLine(ctx, state.dangerProgress, state.dangerSecondsLeft, state.nowMs);
+    this.drawDangerLine(ctx, state.dangerProgress, state.nowMs);
 
     // 3. Vertical/tilted dashed aim guide raycasted from held item
     if (state.showHeld) {
@@ -626,6 +684,9 @@ export class CanvasRenderer {
     for (let i = 0; i < state.bodies.length; i++) {
       const b = state.bodies[i];
       this.drawItem(ctx, b.level, b.x, b.y, b.angle, b.scale);
+      if (b.isOverflowing && state.dangerProgress > 0.01) {
+        this.drawOverflowRing(ctx, b.level, b.x, b.y, b.scale, state.dangerProgress, state.nowMs);
+      }
     }
 
     // 7. Held / aiming item at (aimX, SPAWN_Y)
@@ -633,12 +694,31 @@ export class CanvasRenderer {
       this.drawItem(ctx, state.heldLevel, state.aimX, BOX_METRICS.spawnY, 0, state.heldScale);
     }
 
-    // 8. Pooled particles & floating COMBO / +score labels
+    // 8. Pooled particles, optional ghost happy face reaction, & floating COMBO / +score labels
     this.drawParticles(ctx);
+    this.drawHappyFace(ctx);
     this.drawLabels(ctx);
 
     // 9. Front cached acrylic glass overlay
     ctx.drawImage(this.frontCache, 0, 0, CANVAS_LOGICAL_W, CANVAS_LOGICAL_H);
+
+    // 9b. Pulsing acrylic chamber danger frame & topmost unobstructed danger countdown pill
+    if (state.dangerProgress > 0.01) {
+      const pulse = 0.5 + 0.5 * Math.sin(state.nowMs * 0.018);
+      const frameAlpha = 0.35 + 0.55 * state.dangerProgress * pulse;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 90, 31, ${frameAlpha.toFixed(3)})`;
+      ctx.lineWidth = 2 + state.dangerProgress * 2;
+      ctx.strokeRect(
+        BOX_METRICS.left + 1,
+        BOX_METRICS.top + 1,
+        BOX_METRICS.width - 2,
+        BOX_METRICS.height - 2
+      );
+      ctx.restore();
+
+      this.drawDangerPill(ctx, state.dangerProgress, state.dangerSecondsLeft, state.nowMs);
+    }
 
     ctx.restore();
 
@@ -652,19 +732,43 @@ export class CanvasRenderer {
   private drawDangerLine(
     ctx: CanvasRenderingContext2D,
     dangerProgress: number,
-    secondsLeft: number,
     nowMs: number
   ): void {
     const y = BOX_METRICS.dangerLineY;
     const isDanger = dangerProgress > 0.01;
+    const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.016);
 
     ctx.save();
-    ctx.setLineDash([6, 5]);
-    ctx.lineWidth = isDanger ? 1.8 : 1.15;
 
     if (isDanger) {
-      const pulse = 0.65 + 0.35 * Math.sin(nowMs * 0.016);
-      ctx.strokeStyle = `rgba(255, 90, 31, ${pulse.toFixed(3)})`;
+      // Top hazard zone wash + 45-degree diagonal hazard stripes
+      const hazardH = y - BOX_METRICS.top;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(BOX_METRICS.left, BOX_METRICS.top, BOX_METRICS.width, hazardH);
+      ctx.clip();
+
+      const washAlpha = 0.07 + 0.16 * dangerProgress * (0.4 + 0.6 * pulse);
+      ctx.fillStyle = `rgba(255, 90, 31, ${washAlpha.toFixed(3)})`;
+      ctx.fillRect(BOX_METRICS.left, BOX_METRICS.top, BOX_METRICS.width, hazardH);
+
+      ctx.strokeStyle = `rgba(255, 90, 31, ${(0.14 * dangerProgress + 0.05).toFixed(3)})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let sx = BOX_METRICS.left - hazardH; sx <= BOX_METRICS.right + hazardH; sx += 16) {
+        ctx.moveTo(sx, BOX_METRICS.top);
+        ctx.lineTo(sx + hazardH, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Dashed overflow limit line
+    ctx.setLineDash([6, 5]);
+    ctx.lineWidth = isDanger ? 2.4 : 1.15;
+
+    if (isDanger) {
+      ctx.strokeStyle = `rgba(255, 90, 31, ${(0.72 + 0.28 * pulse).toFixed(3)})`;
     } else {
       ctx.strokeStyle = 'rgba(110, 108, 102, 0.55)';
     }
@@ -675,21 +779,119 @@ export class CanvasRenderer {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    if (isDanger) {
-      const pillW = 46;
-      const pillH = 20;
-      const px = BOX_METRICS.right - pillW - 8;
-      const py = y - pillH * 0.5;
-      this.roundedRectPath(ctx, px, py, pillW, pillH, 10);
-      ctx.fillStyle = '#FF5A1F';
-      ctx.fill();
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 11px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`${Math.max(0, secondsLeft).toFixed(1)}s`, px + pillW * 0.5, y + 0.5);
+    if (!isDanger) {
+      ctx.fillStyle = 'rgba(110, 108, 102, 0.55)';
+      ctx.font = '600 9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('МАКС', BOX_METRICS.right - 8, y - 3);
     }
+    ctx.restore();
+  }
+
+  private drawDangerPill(
+    ctx: CanvasRenderingContext2D,
+    dangerProgress: number,
+    secondsLeft: number,
+    nowMs: number
+  ): void {
+    const y = BOX_METRICS.dangerLineY;
+    const cx = CANVAS_LOGICAL_W * 0.5;
+    const pillW = 196;
+    const pillH = 28;
+    const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.016);
+    const urgencyScale = secondsLeft < 1.2 ? 1 + 0.04 * pulse : 1;
+
+    ctx.save();
+    ctx.translate(cx, y);
+    ctx.scale(urgencyScale, urgencyScale);
+
+    this.roundedRectPath(ctx, -pillW * 0.5, -pillH * 0.5, pillW, pillH, 14);
+    ctx.fillStyle = '#1B1C1E';
+    ctx.fill();
+    ctx.strokeStyle = '#FF5A1F';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Clip draining progress bar inside bottom of pill
+    ctx.save();
+    this.roundedRectPath(ctx, -pillW * 0.5 + 1, -pillH * 0.5 + 1, pillW - 2, pillH - 2, 13);
+    ctx.clip();
+    const remainRatio = Math.max(0, Math.min(1, 1 - dangerProgress));
+    const barPad = 14;
+    const barW = (pillW - barPad * 2) * remainRatio;
+    ctx.fillStyle = '#FF5A1F';
+    ctx.fillRect(-pillW * 0.5 + barPad, pillH * 0.5 - 4, barW, 3);
+    ctx.restore();
+
+    // Pulsing status dot
+    ctx.fillStyle = `rgba(255, 90, 31, ${(0.55 + 0.45 * pulse).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(-pillW * 0.5 + 16, -1, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bold monospace countdown label
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 11px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`ПЕРЕПОЛНЕНИЕ · ${Math.max(0, secondsLeft).toFixed(1)}с`, 6, -1);
+
+    ctx.restore();
+  }
+
+  private drawOverflowRing(
+    ctx: CanvasRenderingContext2D,
+    level: number,
+    x: number,
+    y: number,
+    scale: number,
+    dangerProgress: number,
+    nowMs: number
+  ): void {
+    const cfg = ITEMS_CONFIG[level];
+    if (!cfg) return;
+    const pulse = 0.55 + 0.45 * Math.sin(nowMs * 0.02);
+    const radius = Math.max(cfg.drawW, cfg.drawH) * 0.52 * scale + 5;
+
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 90, 31, ${(0.45 + 0.55 * dangerProgress * pulse).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawHappyFace(ctx: CanvasRenderingContext2D): void {
+    const fx = this.happyFaceFx;
+    if (!fx.active || !this.happyFaceLoaded || !this.happyFaceImg || this.happyFaceImg.naturalWidth <= 0) {
+      return;
+    }
+
+    const t = Math.min(1, fx.age / fx.life);
+    let alpha = 0.72;
+    if (t < 0.14) {
+      alpha = 0.72 * (t / 0.14);
+    } else if (t > 0.32) {
+      const fadeT = (t - 0.32) / 0.68;
+      alpha = 0.72 * (1 - fadeT) * (1 - fadeT * 0.35);
+    }
+    if (alpha <= 0.01) return;
+
+    let popScale = 1;
+    if (t < 0.2) {
+      const p = t / 0.2;
+      popScale = p < 0.65 ? 0.55 + (p / 0.65) * 0.49 : 1.04 - ((p - 0.65) / 0.35) * 0.04;
+    }
+
+    const drawSize = fx.size * popScale;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(fx.x, fx.y);
+    ctx.rotate(fx.tilt);
+    ctx.drawImage(this.happyFaceImg, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
     ctx.restore();
   }
 

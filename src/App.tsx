@@ -3,6 +3,7 @@ import { BottomControls } from './components/BottomControls';
 import { CollectionView } from './components/CollectionView';
 import { GameOverModal } from './components/GameOverModal';
 import { HeaderBar } from './components/HeaderBar';
+import { StartScreen } from './components/StartScreen';
 import { TopHud } from './components/TopHud';
 import { CANVAS_LOGICAL_H, CANVAS_LOGICAL_W, ITEMS_CONFIG } from './config/items';
 import { GameEngine } from './game/GameEngine';
@@ -24,6 +25,7 @@ export const App: React.FC = () => {
   const [gyroEnabled, setGyroEnabled] = useState(true);
   const [shakeCharges, setShakeCharges] = useState(2);
 
+  const [showStartScreen, setShowStartScreen] = useState(true);
   const [isCollectionOpen, setIsCollectionOpen] = useState(false);
   const [hasCollectionBadge, setHasCollectionBadge] = useState(false);
   const [highlightedLevel, setHighlightedLevel] = useState<number | null>(null);
@@ -222,12 +224,12 @@ export const App: React.FC = () => {
     };
   }, [progressReady, persistProgress, showLevelToast]);
 
-  // Pause engine when CollectionView or GameOverModal is open, or tab is hidden
+  // Pause engine when StartScreen, CollectionView or GameOverModal is open, or tab is hidden
   useEffect(() => {
-    const shouldPause = isCollectionOpen || gameOverPayload !== null;
+    const shouldPause = showStartScreen || isCollectionOpen || gameOverPayload !== null;
     isPausedRef.current = shouldPause;
     engineRef.current?.setPaused(shouldPause);
-  }, [isCollectionOpen, gameOverPayload]);
+  }, [showStartScreen, isCollectionOpen, gameOverPayload]);
 
   useEffect(() => {
     const handleVisibility = () => {
@@ -286,9 +288,16 @@ export const App: React.FC = () => {
     }
   }, [gyroEnabled, persistProgress, showStatusMessage]);
 
+  const handleStartGame = useCallback(() => {
+    engineRef.current?.playUiClick();
+    maxBridge.haptic('medium');
+    setShowStartScreen(false);
+  }, []);
+
   const handleRestart = useCallback(() => {
     engineRef.current?.playUiClick();
     maxBridge.haptic('light');
+    setShowStartScreen(false);
     setGameOverPayload(null);
     setHighlightedLevel(null);
     setToastLevel(null);
@@ -299,12 +308,14 @@ export const App: React.FC = () => {
     engineRef.current?.playUiClick();
     if (isCollectionOpen) {
       setIsCollectionOpen(false);
+    } else if (!showStartScreen && !bridgeInfo.isMaxApp) {
+      setShowStartScreen(true);
     } else if (bridgeInfo.isMaxApp) {
       maxBridge.closeApp();
     } else {
       handleRestart();
     }
-  }, [isCollectionOpen, bridgeInfo.isMaxApp, handleRestart]);
+  }, [isCollectionOpen, showStartScreen, bridgeInfo.isMaxApp, handleRestart]);
 
   const handleShake = useCallback(() => {
     engineRef.current?.playUiClick();
@@ -414,12 +425,22 @@ export const App: React.FC = () => {
               maxBridge.haptic('light');
             }}
           />
+        ) : showStartScreen ? (
+          <StartScreen
+            bestScore={bestScore}
+            hasWonHeli={hasWonHeli}
+            hasWonPs5={hasWonPs5}
+            onStart={handleStartGame}
+            onOpenPrizes={handleOpenPrizes}
+          />
         ) : null}
 
-        {/* Keep GamePlay & Canvas mounted when CollectionView is open so GameEngine never unmounts */}
+        {/* Keep GamePlay & Canvas mounted when StartScreen or CollectionView is open so GameEngine never unmounts */}
         <div
           className={
-            isCollectionOpen ? 'hidden' : 'flex-1 min-h-0 flex flex-col overflow-hidden'
+            isCollectionOpen || showStartScreen
+              ? 'hidden'
+              : 'flex-1 min-h-0 flex flex-col overflow-hidden'
           }
         >
           <TopHud

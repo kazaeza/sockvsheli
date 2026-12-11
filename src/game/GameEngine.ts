@@ -40,6 +40,7 @@ export interface GameDebugHook {
   triggerComboDemo: () => void;
   triggerHeliUnlock: () => void;
   triggerPs5Unlock: () => void;
+  triggerHappyFaceDemo: () => void;
   triggerDangerDemo: () => void;
   setTilt: (norm: number | null) => void;
   getFpsStats: () => {
@@ -134,6 +135,7 @@ export class GameEngine {
 
   private dangerMs = 0;
   private lastReportedDanger = -1;
+  private lastDangerBeepSec = 4;
 
   private readonly pendingMerges: PendingMergePair[] = [];
   private readonly renderBodiesBuf: RenderBody[] = [];
@@ -558,6 +560,7 @@ export class GameEngine {
     this.engine.gravity.y = BASE_GRAVITY;
     this.dangerMs = 0;
     this.lastReportedDanger = -1;
+    this.lastDangerBeepSec = 4;
     this.isGameOver = false;
     this.paused = false;
     this.isDragging = false;
@@ -830,6 +833,7 @@ export class GameEngine {
         }
         this.sound.playDoubleHeliSalute();
         this.renderer.spawnDoubleHeliSalute(mx, my, totalPoints);
+        this.renderer.spawnHappyFace(mx, my - 24, PS5_LEVEL, this.comboCount, now, true);
         continue;
       }
 
@@ -882,6 +886,7 @@ export class GameEngine {
       }
 
       this.renderer.spawnMergeFx(safeX, safeY, nextLevel, totalPoints, this.comboCount);
+      this.renderer.spawnHappyFace(safeX, safeY - 22, nextLevel, this.comboCount, now, false);
     }
   }
 
@@ -929,6 +934,16 @@ export class GameEngine {
 
     const progress = this.dangerMs / DANGER_LIMIT_MS;
     const secondsLeft = Math.max(0, (DANGER_LIMIT_MS - this.dangerMs) / 1000);
+
+    if (anyOverflow && this.dangerMs > 120) {
+      const secBucket = Math.ceil(secondsLeft);
+      if (secBucket < this.lastDangerBeepSec && secBucket >= 1 && secBucket <= 3) {
+        this.lastDangerBeepSec = secBucket;
+        this.sound.playDangerTick(3 - secBucket);
+      }
+    } else if (this.dangerMs <= 0) {
+      this.lastDangerBeepSec = 4;
+    }
 
     if (Math.abs(progress - this.lastReportedDanger) > 0.005 || (progress === 0 && this.lastReportedDanger !== 0)) {
       this.lastReportedDanger = progress;
@@ -984,6 +999,8 @@ export class GameEngine {
       if (!p?.isItem) continue;
 
       const scale = this.computePopScale(p.spawnAgeMs, p.fromMerge);
+      const isOverflowing =
+        !p.merged && now - p.createdAt >= p.graceMs && b.bounds.min.y < BOX_METRICS.dangerLineY;
       if (count < this.renderBodiesBuf.length) {
         const rb = this.renderBodiesBuf[count];
         rb.x = b.position.x;
@@ -991,6 +1008,7 @@ export class GameEngine {
         rb.angle = b.angle;
         rb.level = p.level;
         rb.scale = scale;
+        rb.isOverflowing = isOverflowing;
       } else {
         this.renderBodiesBuf.push({
           x: b.position.x,
@@ -998,6 +1016,7 @@ export class GameEngine {
           angle: b.angle,
           level: p.level,
           scale,
+          isOverflowing,
         });
       }
       count++;
@@ -1008,9 +1027,16 @@ export class GameEngine {
     const heldT = Math.min(1, this.heldScaleAgeMs / 180);
     const heldScale = 0.72 + 0.28 * (1 - (1 - heldT) * (1 - heldT));
 
-    const shakeOffsetX = this.shakeAmp > 0 ? Math.sin(this.shakePhase * 2.4) * this.shakeAmp : 0;
-    const shakeOffsetY =
+    const dangerProgress = this.dangerMs / DANGER_LIMIT_MS;
+    let shakeOffsetX = this.shakeAmp > 0 ? Math.sin(this.shakePhase * 2.4) * this.shakeAmp : 0;
+    let shakeOffsetY =
       this.shakeAmp > 0 ? Math.cos(this.shakePhase * 3.1) * this.shakeAmp * 0.55 : 0;
+
+    if (dangerProgress > 0.65 && !this.isGameOver) {
+      const anxiety = ((dangerProgress - 0.65) / 0.35) * 1.8;
+      shakeOffsetX += Math.sin(now * 0.055) * anxiety;
+      shakeOffsetY += Math.cos(now * 0.072) * anxiety * 0.6;
+    }
 
     this.renderer.render({
       bodies: this.renderBodiesBuf,
@@ -1019,7 +1045,7 @@ export class GameEngine {
       showHeld,
       heldScale,
       aimRayBottomY: this.computeAimRayBottomY(this.aimX),
-      dangerProgress: this.dangerMs / DANGER_LIMIT_MS,
+      dangerProgress,
       dangerSecondsLeft: Math.max(0, (DANGER_LIMIT_MS - this.dangerMs) / 1000),
       shakeOffsetX,
       shakeOffsetY,
@@ -1102,6 +1128,11 @@ export class GameEngine {
           this.engine.gravity.x = BASE_GRAVITY * Math.sin(gravAngle);
           this.engine.gravity.y = BASE_GRAVITY * Math.cos(gravAngle);
         }
+      },
+      triggerHappyFaceDemo: () => {
+        const cx = CANVAS_LOGICAL_W * 0.5;
+        const cy = BOX_METRICS.top + BOX_METRICS.height * 0.45;
+        this.renderer.spawnHappyFace(cx, cy, 5, 2, performance.now(), true);
       },
       triggerDangerDemo: () => {
         const cx = CANVAS_LOGICAL_W * 0.5;

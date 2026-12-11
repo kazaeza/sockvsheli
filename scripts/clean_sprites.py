@@ -12,6 +12,8 @@ TARGETS = {
     "console": 256,
     "heli": 384,
     "ps5": 384,
+    "face_meh": 256,
+    "face_happy": 256,
 }
 
 
