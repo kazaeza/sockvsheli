@@ -4,7 +4,7 @@ import { CollectionView } from './components/CollectionView';
 import { GameOverModal } from './components/GameOverModal';
 import { HeaderBar } from './components/HeaderBar';
 import { StartScreen } from './components/StartScreen';
-import { TopHud } from './components/TopHud';
+import { type DropTimerHandle, TopHud } from './components/TopHud';
 import { CANVAS_LOGICAL_H, CANVAS_LOGICAL_W, ITEMS_CONFIG } from './config/items';
 import { GameEngine } from './game/GameEngine';
 import { generateShareCard } from './game/ShareCardGen';
@@ -47,6 +47,7 @@ export const App: React.FC = () => {
   const canvasWrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
+  const dropTimerRef = useRef<DropTimerHandle | null>(null);
 
   const progressRef = useRef<StoredProgress>({
     bestScore: 0,
@@ -203,6 +204,9 @@ export const App: React.FC = () => {
         };
         maxBridge.haptic('success');
         showStatusMessage(`+1 ${names[boost]} за ${reason}!`);
+      },
+      onDropTimerVisual: (ratio, secondsLeft, visible) => {
+        dropTimerRef.current?.update(ratio, secondsLeft, visible);
       },
       onDangerProgress: (progress) => {
         // Zero React state updates here (CanvasRenderer draws the countdown directly)
@@ -431,7 +435,7 @@ export const App: React.FC = () => {
         {/* Floating status feedback pill (zero layout shift) */}
         {statusMessage ? (
           <div
-            className="absolute left-4 right-4 bottom-20 z-50 pointer-events-none flex justify-center animate-toast-in"
+            className="absolute left-4 right-4 bottom-24 z-50 pointer-events-none flex justify-center animate-toast-in"
             role="status"
             aria-live="polite"
           >
@@ -471,6 +475,7 @@ export const App: React.FC = () => {
             unlockedLevels={unlockedLevels}
             highlightedLevel={highlightedLevel}
             toastLevel={toastLevel}
+            timerRef={dropTimerRef}
           />
 
           <div

@@ -38,7 +38,6 @@ export interface RenderState {
   heldLevel: number;
   showHeld: boolean;
   heldScale: number;
-  dropTimerRatio: number;
   aimRayBottomY: number;
   dangerProgress: number;
   dangerSecondsLeft: number;
@@ -106,27 +105,6 @@ const FALLBACK_COLORS = [
 
 const PARTICLE_PALETTE = ['#FF5A1F', '#FF9F1C', '#FFD166', '#1B1C1E', '#FFF8EC'];
 const PS5_PARTICLE_PALETTE = ['#FF5A1F', '#38BDF8', '#FFD166', '#FFFFFF', '#7DD3FC'];
-
-function lerpChannel(a: number, b: number, t: number): number {
-  return Math.round(a + (b - a) * t);
-}
-
-function getDropTimerColor(ratio: number): string {
-  const r = Math.max(0, Math.min(1, ratio));
-  if (r >= 0.55) {
-    // Green #22C55E -> Amber #EAB308
-    const t = (1 - r) / 0.45;
-    return `rgb(${lerpChannel(34, 234, t)}, ${lerpChannel(197, 179, t)}, ${lerpChannel(94, 8, t)})`;
-  }
-  if (r >= 0.22) {
-    // Amber #EAB308 -> Signal Orange #FF5A1F
-    const t = (0.55 - r) / 0.33;
-    return `rgb(${lerpChannel(234, 255, t)}, ${lerpChannel(179, 90, t)}, ${lerpChannel(8, 31, t)})`;
-  }
-  // Signal Orange #FF5A1F -> Red #EF4444
-  const t = (0.22 - r) / 0.22;
-  return `rgb(${lerpChannel(255, 239, t)}, ${lerpChannel(90, 68, t)}, ${lerpChannel(31, 68, t)})`;
-}
 
 export class CanvasRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -765,19 +743,9 @@ export class CanvasRenderer {
       this.drawMagnetBeam(ctx, state.magnetBeam, state.nowMs);
     }
 
-    // 7. Held / aiming item at (aimX, SPAWN_Y) + 3.0s Green->Red drop countdown ring
+    // 7. Held / aiming item at (aimX, SPAWN_Y)
     if (state.showHeld) {
       this.drawItem(ctx, state.heldLevel, state.aimX, BOX_METRICS.spawnY, 0, state.heldScale);
-      if (!state.epicReveal.active) {
-        this.drawHeldDropTimerRing(
-          ctx,
-          state.aimX,
-          BOX_METRICS.spawnY,
-          state.heldLevel,
-          state.dropTimerRatio,
-          state.nowMs
-        );
-      }
     }
 
     // 8. Pooled particles, optional ghost happy face reaction, & floating COMBO / +score labels
@@ -1222,65 +1190,6 @@ export class CanvasRenderer {
     ctx.beginPath();
     ctx.arc(endX, endY, 2.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
-  }
-
-  private drawHeldDropTimerRing(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    heldLevel: number,
-    ratio: number,
-    nowMs: number
-  ): void {
-    const cfg = ITEMS_CONFIG[heldLevel];
-    if (!cfg) return;
-    const clampedRatio = Math.max(0, Math.min(1, ratio));
-    const baseR = Math.min(33, Math.max(24, Math.min(cfg.drawW, cfg.drawH) * 0.41));
-    const pulse = clampedRatio < 0.34 ? 1 + 0.06 * Math.sin(nowMs * 0.028) : 1;
-    const radius = baseR * pulse;
-    const color = getDropTimerColor(clampedRatio);
-
-    ctx.save();
-
-    // 1. Soft translucent dark track ring
-    ctx.strokeStyle = 'rgba(27, 28, 30, 0.42)';
-    ctx.lineWidth = 6.5;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // 2. Crisp white outer hairline ring
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(x, y, radius + 3.2, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // 3. Active countdown arc winding clockwise from top
-    if (clampedRatio > 0.008) {
-      const startAngle = -Math.PI * 0.5;
-      const endAngle = startAngle + Math.PI * 2 * clampedRatio;
-
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 4.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(x, y, radius, startAngle, endAngle);
-      ctx.stroke();
-
-      // 4. Crisp leading tip dot
-      const tipX = x + Math.cos(endAngle) * radius;
-      const tipY = y + Math.sin(endAngle) * radius;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(tipX, tipY, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-
     ctx.restore();
   }
 

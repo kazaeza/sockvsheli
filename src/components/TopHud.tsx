@@ -1,5 +1,9 @@
-import React from 'react';
+import React, { useImperativeHandle, useRef } from 'react';
 import { ITEMS_CONFIG } from '../config/items';
+
+export interface DropTimerHandle {
+  update: (ratio: number, secondsLeft: number, visible: boolean) => void;
+}
 
 interface TopHudProps {
   score: number;
@@ -8,6 +12,28 @@ interface TopHudProps {
   unlockedLevels: number[];
   highlightedLevel: number | null;
   toastLevel: number | null;
+  timerRef?: React.RefObject<DropTimerHandle | null>;
+}
+
+const DIAL_RADIUS = 19;
+const DIAL_CIRCUMFERENCE = 2 * Math.PI * DIAL_RADIUS; // ~119.38
+
+function lerpChannel(a: number, b: number, t: number): number {
+  return Math.round(a + (b - a) * t);
+}
+
+function getTimerColor(ratio: number): string {
+  const r = Math.max(0, Math.min(1, ratio));
+  if (r >= 0.55) {
+    const t = (1 - r) / 0.45;
+    return `rgb(${lerpChannel(34, 234, t)}, ${lerpChannel(197, 179, t)}, ${lerpChannel(94, 8, t)})`;
+  }
+  if (r >= 0.22) {
+    const t = (0.55 - r) / 0.33;
+    return `rgb(${lerpChannel(234, 255, t)}, ${lerpChannel(179, 90, t)}, ${lerpChannel(8, 31, t)})`;
+  }
+  const t = (0.22 - r) / 0.22;
+  return `rgb(${lerpChannel(255, 239, t)}, ${lerpChannel(90, 68, t)}, ${lerpChannel(31, 68, t)})`;
 }
 
 export function formatScore(value: number): string {
@@ -23,7 +49,52 @@ export const TopHud: React.FC<TopHudProps> = ({
   unlockedLevels,
   highlightedLevel,
   toastLevel,
+  timerRef,
 }) => {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const arcRef = useRef<SVGCircleElement | null>(null);
+  const textRef = useRef<HTMLSpanElement | null>(null);
+  const lastKeyRef = useRef<string>('');
+
+  useImperativeHandle(
+    timerRef,
+    () => ({
+      update: (ratio: number, secondsLeft: number, visible: boolean) => {
+        const clamped = Math.max(0, Math.min(1, ratio));
+        const secStr = Math.max(0, secondsLeft).toFixed(1);
+        const quant = Math.round(clamped * 200);
+        const urgent = clamped < 0.34 && visible;
+        const pulseScale = urgent
+          ? (1 + 0.06 * Math.sin(performance.now() * 0.024)).toFixed(3)
+          : '1';
+        const key = `${quant}|${secStr}|${visible ? 1 : 0}|${pulseScale}`;
+        if (key === lastKeyRef.current) return;
+        lastKeyRef.current = key;
+
+        const color = getTimerColor(clamped);
+
+        if (wrapRef.current) {
+          wrapRef.current.style.opacity = visible ? '1' : '0.35';
+          wrapRef.current.style.transform = `scale(${pulseScale})`;
+        }
+
+        if (arcRef.current) {
+          arcRef.current.style.strokeDashoffset = (DIAL_CIRCUMFERENCE * (1 - clamped)).toFixed(2);
+          arcRef.current.style.stroke = color;
+        }
+
+        if (textRef.current) {
+          if (textRef.current.textContent !== secStr) {
+            textRef.current.textContent = secStr;
+          }
+          textRef.current.style.color =
+            clamped < 0.22 ? '#EF4444' : clamped < 0.45 ? '#FF5A1F' : '#1B1C1E';
+        }
+      },
+    }),
+    [],
+  );
+
   const nextItem = ITEMS_CONFIG[nextLevel] ?? ITEMS_CONFIG[0];
   const unlockedSet = new Set(unlockedLevels);
   const toastItem = toastLevel !== null ? ITEMS_CONFIG[toastLevel] : null;
@@ -46,7 +117,7 @@ export const TopHud: React.FC<TopHudProps> = ({
         </div>
       ) : null}
 
-      {/* Score & Next Item Row */}
+      {/* Score & Side Gauges Row */}
       <div className="flex items-center justify-between gap-2 py-1">
         <div className="min-w-0">
           <div
@@ -61,17 +132,64 @@ export const TopHud: React.FC<TopHudProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="bg-[#E3DFD5] text-[#6E6C66] rounded-md px-2 py-1 text-[10px] font-semibold tracking-[0.06em] uppercase leading-none">
-            СЛЕД:
-          </span>
-          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#E4E0D7] flex items-center justify-center border border-[#D8D4CA]">
-            <img
-              src={nextItem.sprite}
-              alt={nextItem.name}
-              className="w-8 h-8 sm:w-9 sm:h-9 object-contain pointer-events-none"
-              draggable={false}
-            />
+        {/* Fixed Side Gauges: Drop Timer Dial (СБРОС) + Next Item (СЛЕД) */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-col items-center gap-0.5 shrink-0">
+            <div
+              ref={wrapRef}
+              className="relative w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center transition-opacity duration-150"
+              data-testid="drop-timer-dial"
+              title="Таймер автоматического сброса"
+            >
+              <svg viewBox="0 0 48 48" className="w-full h-full overflow-visible">
+                <circle
+                  cx="24"
+                  cy="24"
+                  r={DIAL_RADIUS}
+                  fill="#F5F3EE"
+                  stroke="#DCD7CC"
+                  strokeWidth="4.5"
+                />
+                <circle
+                  ref={arcRef}
+                  cx="24"
+                  cy="24"
+                  r={DIAL_RADIUS}
+                  fill="none"
+                  stroke="#22C55E"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  strokeDasharray={DIAL_CIRCUMFERENCE.toFixed(2)}
+                  strokeDashoffset="0"
+                  transform="rotate(-90 24 24)"
+                  data-testid="drop-timer-arc"
+                />
+              </svg>
+              <span
+                ref={textRef}
+                className="absolute inset-0 flex items-center justify-center font-mono-tabular font-bold text-[12px] sm:text-[13px] leading-none text-[#1B1C1E]"
+                data-testid="drop-timer-text"
+              >
+                3.0
+              </span>
+            </div>
+            <span className="font-mono-tabular text-[8.5px] font-bold tracking-[0.06em] uppercase text-[#6E6C66] leading-none">
+              СБРОС
+            </span>
+          </div>
+
+          <div className="flex flex-col items-center gap-0.5 shrink-0">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#E4E0D7] flex items-center justify-center border border-[#D8D4CA]">
+              <img
+                src={nextItem.sprite}
+                alt={nextItem.name}
+                className="w-8 h-8 sm:w-9 sm:h-9 object-contain pointer-events-none"
+                draggable={false}
+              />
+            </div>
+            <span className="font-mono-tabular text-[8.5px] font-bold tracking-[0.06em] uppercase text-[#6E6C66] leading-none">
+              СЛЕД
+            </span>
           </div>
         </div>
       </div>

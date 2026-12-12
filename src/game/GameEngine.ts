@@ -1436,10 +1436,15 @@ export class GameEngine {
     const showHeld = !this.isGameOver && now - this.lastDropAt >= DROP_COOLDOWN_MS * 0.72;
     const heldT = Math.min(1, this.heldScaleAgeMs / 180);
     const heldScale = 0.72 + 0.28 * (1 - (1 - heldT) * (1 - heldT));
-    const dropTimerRatio =
-      now - this.lastDropAt < DROP_COOLDOWN_MS
-        ? 1
-        : Math.max(0, Math.min(1, this.dropTimerMs / DROP_TIMER_MS));
+    const timerVisible = !this.isGameOver && !this.epicReveal.active;
+    const inCooldown = now - this.lastDropAt < DROP_COOLDOWN_MS;
+    const dropTimerRatio = inCooldown
+      ? 1
+      : Math.max(0, Math.min(1, this.dropTimerMs / DROP_TIMER_MS));
+    const dropTimerSecondsLeft = inCooldown
+      ? DROP_TIMER_MS / 1000
+      : Math.max(0, this.dropTimerMs / 1000);
+    this.callbacks.onDropTimerVisual?.(dropTimerRatio, dropTimerSecondsLeft, timerVisible);
 
     const dangerProgress = this.dangerMs / DANGER_LIMIT_MS;
     let shakeOffsetX = this.shakeAmp > 0 ? Math.sin(this.shakePhase * 2.4) * this.shakeAmp : 0;
@@ -1461,7 +1466,6 @@ export class GameEngine {
       heldLevel: this.heldLevel,
       showHeld,
       heldScale,
-      dropTimerRatio,
       aimRayBottomY: this.computeAimRayBottomY(this.aimX),
       dangerProgress,
       dangerSecondsLeft: Math.max(0, (DANGER_LIMIT_MS - this.dangerMs) / 1000),

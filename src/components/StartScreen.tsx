@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { DugasWordmark } from './DugasWordmark';
 
 interface StartScreenProps {
   onStart: () => void;
@@ -165,23 +166,21 @@ export const StartScreen: React.FC<StartScreenProps> = ({ onStart }) => {
         className="relative w-full h-full flex flex-col items-center justify-center px-3 pointer-events-none"
         aria-label="Опять носки"
       >
-        <span
-          className="relative z-20 font-display-tall uppercase text-[#1B1C1E] tracking-[0.01em] text-center whitespace-nowrap select-none"
-          style={{
-            fontSize: 'min(22cqw, 12.2cqh)',
-            lineHeight: 0.9,
-            transform: 'scaleY(1.38)',
-            transformOrigin: 'center bottom',
-            marginBottom: 'clamp(16px, 3.2cqh, 28px)',
-          }}
-        >
-          ОПЯТЬ
-        </span>
+        <DugasWordmark
+          word="ОПЯТЬ"
+          data-testid="title-top"
+          className="relative z-20 block text-[#1B1C1E] shrink-0 select-none"
+          style={{ width: 'min(84cqw, 42cqh)', height: 'auto' }}
+        />
 
         <button
           type="button"
           onClick={onStart}
-          className="relative z-40 pointer-events-auto px-11 h-[62px] sm:h-[68px] rounded-2xl bg-[#FF5A1F] text-white border-[2.5px] border-[#1B1C1E] shadow-[0_6px_0_#1B1C1E] active:translate-y-[4px] active:shadow-[0_2px_0_#1B1C1E] transition-transform duration-75 flex items-center gap-3 cursor-pointer shrink-0"
+          className="relative z-40 pointer-events-auto px-11 h-[60px] sm:h-[66px] rounded-2xl bg-[#FF5A1F] text-white border-[2.5px] border-[#1B1C1E] shadow-[0_6px_0_#1B1C1E] active:translate-y-[4px] active:shadow-[0_2px_0_#1B1C1E] transition-transform duration-75 flex items-center gap-3 cursor-pointer shrink-0"
+          style={{
+            marginTop: 'clamp(18px, 3.2cqh, 28px)',
+            marginBottom: 'clamp(24px, 3.9cqh, 34px)',
+          }}
           data-testid="start-play-button"
         >
           <svg
@@ -198,18 +197,12 @@ export const StartScreen: React.FC<StartScreenProps> = ({ onStart }) => {
           </span>
         </button>
 
-        <span
-          className="relative z-20 font-display-tall uppercase text-[#1B1C1E] tracking-[0.01em] text-center whitespace-nowrap select-none"
-          style={{
-            fontSize: 'min(22cqw, 12.2cqh)',
-            lineHeight: 0.9,
-            transform: 'scaleY(1.38)',
-            transformOrigin: 'center top',
-            marginTop: 'clamp(22px, 4.0cqh, 34px)',
-          }}
-        >
-          НОСКИ
-        </span>
+        <DugasWordmark
+          word="НОСКИ"
+          data-testid="title-bottom"
+          className="relative z-20 block text-[#1B1C1E] shrink-0 select-none"
+          style={{ width: 'min(84cqw, 42cqh)', height: 'auto' }}
+        />
       </div>
 
       {/* Layer 3: Foreground Crisp Tumbling Sock-Fall */}

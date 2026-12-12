@@ -32,6 +32,7 @@ export interface GameCallbacks {
   onCombo: (combo: number, bonusScore: number) => void;
   onBoostState: (state: BoostUiState) => void;
   onBoostEarned?: (boost: BoostType, reason: string) => void;
+  onDropTimerVisual?: (ratio: number, secondsLeft: number, visible: boolean) => void;
   onDangerProgress: (progress: number, secondsLeft: number) => void;
   onGameOver: (payload: GameOverPayload) => void;
 }
