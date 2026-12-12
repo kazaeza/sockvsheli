@@ -48,7 +48,6 @@ export const DEFAULT_PROGRESS: StoredProgress = {
   hasWonHeli: false,
   hasWonPs5: false,
   soundEnabled: true,
-  gyroEnabled: true,
 };
 
 export interface BridgeInitInfo {
@@ -79,7 +78,6 @@ function sanitizeProgress(raw: unknown): StoredProgress {
   const hasWonPs5 = Boolean(obj.hasWonPs5) || unlockedSet.has(6);
   const hasWonHeli = Boolean(obj.hasWonHeli) || unlockedSet.has(5) || hasWonPs5;
   const soundEnabled = typeof obj.soundEnabled === 'boolean' ? obj.soundEnabled : true;
-  const gyroEnabled = typeof obj.gyroEnabled === 'boolean' ? obj.gyroEnabled : true;
 
   return {
     bestScore,
@@ -87,7 +85,6 @@ function sanitizeProgress(raw: unknown): StoredProgress {
     hasWonHeli,
     hasWonPs5,
     soundEnabled,
-    gyroEnabled,
   };
 }
 

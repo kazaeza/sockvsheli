@@ -1,12 +1,21 @@
 export type ItemId = 'sock' | 'foam' | 'gel' | 'drill' | 'console' | 'heli' | 'ps5';
 
+export type BoostType = 'shake' | 'tilt' | 'magnet';
+
+export interface BoostUiState {
+  shakeCharges: number;
+  tiltCharges: number;
+  magnetCharges: number;
+  tiltActive: boolean;
+  magnetActive: boolean;
+}
+
 export interface StoredProgress {
   bestScore: number;
   unlockedLevels: number[];
   hasWonHeli: boolean;
   hasWonPs5: boolean;
   soundEnabled: boolean;
-  gyroEnabled: boolean;
 }
 
 export interface GameOverPayload {
@@ -21,7 +30,8 @@ export interface GameCallbacks {
   onNextItem: (nextLevel: number) => void;
   onDiscoverItem: (level: number, unlockedLevels: number[], isFirstEver: boolean) => void;
   onCombo: (combo: number, bonusScore: number) => void;
-  onShakeCount: (charges: number) => void;
+  onBoostState: (state: BoostUiState) => void;
+  onBoostEarned?: (boost: BoostType, reason: string) => void;
   onDangerProgress: (progress: number, secondsLeft: number) => void;
   onGameOver: (payload: GameOverPayload) => void;
 }

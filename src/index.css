@@ -42,7 +42,8 @@ body,
 }
 
 .font-display-tall {
-  font-family: 'Sofia Sans Extra Condensed', 'Arial Narrow', Impact, sans-serif;
+  font-family: 'Ruslan Display', Impact, sans-serif;
+  font-weight: 400;
 }
 
 .app-backdrop {

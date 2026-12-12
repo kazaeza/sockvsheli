@@ -4,10 +4,8 @@ interface HeaderBarProps {
   isMaxApp: boolean;
   isCollectionOpen: boolean;
   soundEnabled: boolean;
-  gyroEnabled: boolean;
   onBack: () => void;
   onToggleSound: () => void;
-  onToggleGyro: () => void;
   onRestart: () => void;
 }
 
@@ -15,10 +13,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   isMaxApp,
   isCollectionOpen,
   soundEnabled,
-  gyroEnabled,
   onBack,
   onToggleSound,
-  onToggleGyro,
   onRestart,
 }) => {
   if (isMaxApp) {
@@ -42,9 +38,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <div className="flex items-center gap-1">
           <UtilityButtons
             soundEnabled={soundEnabled}
-            gyroEnabled={gyroEnabled}
             onToggleSound={onToggleSound}
-            onToggleGyro={onToggleGyro}
             onRestart={onRestart}
           />
         </div>
@@ -81,9 +75,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       <div className="flex items-center gap-0.5 -mr-1.5">
         <UtilityButtons
           soundEnabled={soundEnabled}
-          gyroEnabled={gyroEnabled}
           onToggleSound={onToggleSound}
-          onToggleGyro={onToggleGyro}
           onRestart={onRestart}
         />
       </div>
@@ -93,38 +85,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
 interface UtilityButtonsProps {
   soundEnabled: boolean;
-  gyroEnabled: boolean;
   onToggleSound: () => void;
-  onToggleGyro: () => void;
   onRestart: () => void;
 }
 
 const UtilityButtons: React.FC<UtilityButtonsProps> = ({
   soundEnabled,
-  gyroEnabled,
   onToggleSound,
-  onToggleGyro,
   onRestart,
 }) => (
   <>
-    <button
-      type="button"
-      onClick={onToggleGyro}
-      className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[#E3DFD5] tactile-btn cursor-pointer"
-      style={{ color: gyroEnabled ? '#FF5A1F' : '#6E6C66' }}
-      aria-label={gyroEnabled ? 'Выключить гироскоп' : 'Включить гироскоп'}
-      title={gyroEnabled ? 'Гироскоп: наклон корзины вкл' : 'Гироскоп: выкл'}
-      data-testid="gyro-toggle-button"
-    >
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-        <g transform="rotate(-14 12 12)">
-          <rect x="7" y="3" width="10" height="18" rx="2" />
-          <line x1="10.5" y1="17.5" x2="13.5" y2="17.5" />
-        </g>
-        <path d="M4 9c-.9 1.9-.9 4.1 0 6" />
-        <path d="M20 9c.9 1.9.9 4.1 0 6" />
-      </svg>
-    </button>
     <button
       type="button"
       onClick={onToggleSound}

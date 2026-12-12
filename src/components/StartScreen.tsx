@@ -160,38 +160,28 @@ export const StartScreen: React.FC<StartScreenProps> = ({ onStart }) => {
         className="absolute inset-0 z-10 w-full h-full pointer-events-none"
       />
 
-      {/* Layer 2: Towering Full-Screen Poster Typography */}
+      {/* Unified Centered Poster Column: symmetrical spacing around Play without mismatched overlays */}
       <div
-        className="absolute inset-0 z-20 flex flex-col items-center justify-center pointer-events-none px-4"
+        className="relative w-full h-full flex flex-col items-center justify-center px-3 pointer-events-none"
         aria-label="Опять носки"
       >
-        <div
-          className="font-display-tall font-black uppercase text-[#1B1C1E] tracking-[-0.02em] text-center flex flex-col items-center justify-center"
+        <span
+          className="relative z-20 font-display-tall uppercase text-[#1B1C1E] tracking-[0.01em] text-center whitespace-nowrap select-none"
           style={{
-            fontSize: 'min(39cqw, 23cqh)',
-            lineHeight: 0.82,
-            rowGap: '0.08em',
-            transform: 'scaleY(2.15)',
-            transformOrigin: 'center center',
+            fontSize: 'min(22cqw, 12.2cqh)',
+            lineHeight: 0.9,
+            transform: 'scaleY(1.38)',
+            transformOrigin: 'center bottom',
+            marginBottom: 'clamp(16px, 3.2cqh, 28px)',
           }}
         >
-          <span>ОПЯТЬ</span>
-          <span>НОСКИ</span>
-        </div>
-      </div>
+          ОПЯТЬ
+        </span>
 
-      {/* Layer 3: Foreground Crisp Tumbling Sock-Fall */}
-      <canvas
-        ref={frontCanvasRef}
-        className="absolute inset-0 z-30 w-full h-full pointer-events-none"
-      />
-
-      {/* Layer 4: Dead-Center Tactile Keycap Play Button */}
-      <div className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none">
         <button
           type="button"
           onClick={onStart}
-          className="pointer-events-auto px-11 h-[64px] sm:h-[70px] rounded-2xl bg-[#FF5A1F] text-white border-[2.5px] border-[#1B1C1E] shadow-[0_6px_0_#1B1C1E] active:translate-y-[4px] active:shadow-[0_2px_0_#1B1C1E] transition-transform duration-75 flex items-center gap-3 cursor-pointer"
+          className="relative z-40 pointer-events-auto px-11 h-[62px] sm:h-[68px] rounded-2xl bg-[#FF5A1F] text-white border-[2.5px] border-[#1B1C1E] shadow-[0_6px_0_#1B1C1E] active:translate-y-[4px] active:shadow-[0_2px_0_#1B1C1E] transition-transform duration-75 flex items-center gap-3 cursor-pointer shrink-0"
           data-testid="start-play-button"
         >
           <svg
@@ -207,7 +197,26 @@ export const StartScreen: React.FC<StartScreenProps> = ({ onStart }) => {
             ИГРАТЬ
           </span>
         </button>
+
+        <span
+          className="relative z-20 font-display-tall uppercase text-[#1B1C1E] tracking-[0.01em] text-center whitespace-nowrap select-none"
+          style={{
+            fontSize: 'min(22cqw, 12.2cqh)',
+            lineHeight: 0.9,
+            transform: 'scaleY(1.38)',
+            transformOrigin: 'center top',
+            marginTop: 'clamp(22px, 4.0cqh, 34px)',
+          }}
+        >
+          НОСКИ
+        </span>
       </div>
+
+      {/* Layer 3: Foreground Crisp Tumbling Sock-Fall */}
+      <canvas
+        ref={frontCanvasRef}
+        className="absolute inset-0 z-30 w-full h-full pointer-events-none"
+      />
     </div>
   );
 };

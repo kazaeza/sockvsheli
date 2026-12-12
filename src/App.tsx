@@ -9,7 +9,13 @@ import { CANVAS_LOGICAL_H, CANVAS_LOGICAL_W, ITEMS_CONFIG } from './config/items
 import { GameEngine } from './game/GameEngine';
 import { generateShareCard } from './game/ShareCardGen';
 import { DEFAULT_PROGRESS, maxBridge } from './services/maxBridge';
-import type { GameCallbacks, GameOverPayload, StoredProgress } from './types/game';
+import type {
+  BoostType,
+  BoostUiState,
+  GameCallbacks,
+  GameOverPayload,
+  StoredProgress,
+} from './types/game';
 
 export const App: React.FC = () => {
   const [bridgeInfo] = useState(() => maxBridge.init());
@@ -22,8 +28,13 @@ export const App: React.FC = () => {
   const [hasWonHeli, setHasWonHeli] = useState(false);
   const [hasWonPs5, setHasWonPs5] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [gyroEnabled, setGyroEnabled] = useState(true);
-  const [shakeCharges, setShakeCharges] = useState(2);
+  const [boosts, setBoosts] = useState<BoostUiState>({
+    shakeCharges: 2,
+    tiltCharges: 2,
+    magnetCharges: 1,
+    tiltActive: false,
+    magnetActive: false,
+  });
 
   const [showStartScreen, setShowStartScreen] = useState(true);
   const [isCollectionOpen, setIsCollectionOpen] = useState(false);
@@ -43,7 +54,6 @@ export const App: React.FC = () => {
     hasWonHeli: false,
     hasWonPs5: false,
     soundEnabled: true,
-    gyroEnabled: true,
   });
 
   const toastTimerRef = useRef<number | null>(null);
@@ -88,7 +98,6 @@ export const App: React.FC = () => {
       hasWonHeli: wonHeli,
       hasWonPs5: wonPs5,
       soundEnabled: patch.soundEnabled ?? progressRef.current.soundEnabled,
-      gyroEnabled: patch.gyroEnabled ?? progressRef.current.gyroEnabled,
     };
 
     progressRef.current = nextProgress;
@@ -106,7 +115,6 @@ export const App: React.FC = () => {
       setHasWonHeli(stored.hasWonHeli);
       setHasWonPs5(stored.hasWonPs5);
       setSoundEnabled(stored.soundEnabled);
-      setGyroEnabled(stored.gyroEnabled);
       setProgressReady(true);
     });
     return () => {
@@ -184,8 +192,17 @@ export const App: React.FC = () => {
       onCombo: (combo) => {
         maxBridge.haptic(combo >= 3 ? 'heavy' : 'light');
       },
-      onShakeCount: (charges) => {
-        setShakeCharges(charges);
+      onBoostState: (nextBoosts) => {
+        setBoosts(nextBoosts);
+      },
+      onBoostEarned: (boost, reason) => {
+        const names: Record<BoostType, string> = {
+          shake: 'ТРЯСКА',
+          tilt: 'КРЕН',
+          magnet: 'МАГНИТ',
+        };
+        maxBridge.haptic('success');
+        showStatusMessage(`+1 ${names[boost]} за ${reason}!`);
       },
       onDangerProgress: (progress) => {
         // Zero React state updates here (CanvasRenderer draws the countdown directly)
@@ -213,7 +230,6 @@ export const App: React.FC = () => {
       initial.bestScore,
       initial.unlockedLevels,
       initial.soundEnabled,
-      initial.gyroEnabled,
     );
     engineRef.current = engine;
     engine.start();
@@ -222,12 +238,15 @@ export const App: React.FC = () => {
       engine.destroy();
       engineRef.current = null;
     };
-  }, [progressReady, persistProgress, showLevelToast]);
+  }, [progressReady, persistProgress, showLevelToast, showStatusMessage]);
 
   // Pause engine when StartScreen, CollectionView or GameOverModal is open, or tab is hidden
   useEffect(() => {
     const shouldPause = showStartScreen || isCollectionOpen || gameOverPayload !== null;
     isPausedRef.current = shouldPause;
+    if (shouldPause) {
+      engineRef.current?.setManualTilt(0);
+    }
     engineRef.current?.setPaused(shouldPause);
   }, [showStartScreen, isCollectionOpen, gameOverPayload]);
 
@@ -261,32 +280,6 @@ export const App: React.FC = () => {
       return next;
     });
   }, [persistProgress]);
-
-  const handleToggleGyro = useCallback(async () => {
-    engineRef.current?.playUiClick();
-    maxBridge.haptic('light');
-
-    if (gyroEnabled) {
-      engineRef.current?.setGyroEnabled(false);
-      setGyroEnabled(false);
-      persistProgress({ gyroEnabled: false });
-      showStatusMessage('Гироскоп выключен');
-      return;
-    }
-
-    const perm = (await engineRef.current?.requestGyroPermission()) ?? 'granted';
-    if (perm === 'granted') {
-      engineRef.current?.setGyroEnabled(true);
-      setGyroEnabled(true);
-      persistProgress({ gyroEnabled: true });
-      showStatusMessage('Гироскоп включён — наклоняйте телефон');
-    } else {
-      engineRef.current?.setGyroEnabled(false);
-      setGyroEnabled(false);
-      persistProgress({ gyroEnabled: false });
-      showStatusMessage('Нет доступа к гироскопу (на ПК: ← / →)');
-    }
-  }, [gyroEnabled, persistProgress, showStatusMessage]);
 
   const handleStartGame = useCallback(() => {
     engineRef.current?.playUiClick();
@@ -325,14 +318,47 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const handleInviteForShake = useCallback(async () => {
+  const handleInviteForBoost = useCallback(
+    async (boost: BoostType) => {
+      engineRef.current?.playUiClick();
+      const labels: Record<BoostType, string> = {
+        shake: 'ТРЯСКА',
+        tilt: 'КРЕН',
+        magnet: 'МАГНИТ',
+      };
+      const text = `Собираю «Опять носки → Вертолёт» к 23 февраля! Мой рекорд: ${bestScore}. Попробуй дойти до вертолёта!`;
+      await maxBridge.shareResult(text, score);
+      engineRef.current?.addBoostCharge(boost, 1);
+      maxBridge.haptic('success');
+      showStatusMessage(`+1 ${labels[boost]} за друга!`);
+    },
+    [bestScore, score, showStatusMessage],
+  );
+
+  const handleTilt = useCallback(() => {
     engineRef.current?.playUiClick();
-    const text = `Собираю «Носок → Вертолёт» к 23 февраля! Мой рекорд: ${bestScore}. Попробуй дойти до вертолёта!`;
-    await maxBridge.shareResult(text, score);
-    engineRef.current?.addShakeCharge(1);
-    maxBridge.haptic('success');
-    showStatusMessage('+1 тряска начислена!');
-  }, [bestScore, score, showStatusMessage]);
+    const ok = engineRef.current?.triggerTiltBoost();
+    if (ok) {
+      maxBridge.haptic('medium');
+      showStatusMessage('Крен на 6с: наклоняйте телефон или жмите ◀ / ▶');
+    }
+  }, [showStatusMessage]);
+
+  const handleMagnet = useCallback(() => {
+    const outcome = engineRef.current?.triggerMagnet();
+    if (outcome === 'activated') {
+      maxBridge.haptic('heavy');
+    } else if (outcome === 'no_pair') {
+      maxBridge.haptic('warning');
+      showStatusMessage('Нет двух одинаковых подарков в корзине');
+    } else if (outcome === 'no_charges') {
+      void handleInviteForBoost('magnet');
+    }
+  }, [handleInviteForBoost, showStatusMessage]);
+
+  const handleManualTilt = useCallback((dir: -1 | 0 | 1) => {
+    engineRef.current?.setManualTilt(dir);
+  }, []);
 
   const handleOpenPrizes = useCallback(() => {
     engineRef.current?.playUiClick();
@@ -396,10 +422,8 @@ export const App: React.FC = () => {
             isMaxApp={bridgeInfo.isMaxApp}
             isCollectionOpen={isCollectionOpen}
             soundEnabled={soundEnabled}
-            gyroEnabled={gyroEnabled}
             onBack={handleBack}
             onToggleSound={handleToggleSound}
-            onToggleGyro={() => void handleToggleGyro()}
             onRestart={handleRestart}
           />
         ) : null}
@@ -468,10 +492,13 @@ export const App: React.FC = () => {
           </div>
 
           <BottomControls
-            shakeCharges={shakeCharges}
+            boosts={boosts}
             hasCollectionBadge={hasCollectionBadge}
             onShake={handleShake}
-            onInviteForShake={() => void handleInviteForShake()}
+            onTilt={handleTilt}
+            onMagnet={handleMagnet}
+            onInviteForBoost={(boost) => void handleInviteForBoost(boost)}
+            onManualTilt={handleManualTilt}
             onOpenPrizes={handleOpenPrizes}
           />
         </div>

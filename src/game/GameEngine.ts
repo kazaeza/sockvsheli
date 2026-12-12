@@ -8,7 +8,7 @@ import {
   PS5_LEVEL,
   TOP_DOUBLE_SCORE,
 } from '../config/items';
-import type { GameCallbacks, GameOverPayload } from '../types/game';
+import type { BoostType, GameCallbacks, GameOverPayload } from '../types/game';
 import { CanvasRenderer, type RenderBody } from './CanvasRenderer';
 import { SoundEngine } from './SoundEngine';
 
@@ -32,6 +32,8 @@ export interface GameSnapshot {
   bestScore: number;
   maxLevelReached: number;
   shakeCharges: number;
+  tiltCharges: number;
+  magnetCharges: number;
   bodyCount: number;
 }
 
@@ -43,6 +45,11 @@ export interface GameDebugHook {
   triggerHappyFaceDemo: () => void;
   triggerDangerDemo: () => void;
   setTilt: (norm: number | null) => void;
+  setDropTimerRatio: (ratio: number | null) => void;
+  triggerTiltBoost: () => boolean;
+  setManualTilt: (dir: -1 | 0 | 1) => void;
+  triggerMagnetBoost: () => string;
+  getDropTimerMs: () => number;
   getFpsStats: () => {
     fps: number;
     avgFrameMs: number;
@@ -68,8 +75,12 @@ const DROP_GRACE_MS = 1200;
 const MERGE_GRACE_MS = 450;
 const MOTION_SHAKE_THRESHOLD = 19;
 const MOTION_SHAKE_COOLDOWN_MS = 2000;
+const DROP_TIMER_MS = 3000;
+const TILT_BOOST_DURATION_MS = 6000;
+const MAGNET_PULL_DURATION_MS = 1150;
+const MAX_BOOST_CHARGES = 3;
 const BASE_GRAVITY = 1.65;
-const MAX_GRAVITY_TILT_RAD = (26 * Math.PI) / 180;
+const MAX_GRAVITY_TILT_RAD = (28 * Math.PI) / 180;
 const GYRO_DEADZONE_DEG = 4;
 const GYRO_MAX_DEG = 34;
 
@@ -122,16 +133,32 @@ export class GameEngine {
   private lastMergeAt = -10000;
 
   private shakeCharges = 2;
+  private tiltCharges = 2;
+  private magnetCharges = 1;
   private shakeAmp = 0;
   private shakePhase = 0;
   private lastMotionShakeAt = 0;
 
-  private gyroEnabled = true;
-  private targetTiltNorm = 0;
+  private tiltBoostRemainingMs = 0;
+  private gyroTiltNorm = 0;
+  private manualTiltDir: -1 | 0 | 1 = 0;
   private tiltNorm = 0;
   private keyLeftHeld = false;
   private keyRightHeld = false;
   private debugTiltOverride: number | null = null;
+
+  private magnetPull = {
+    active: false,
+    bodyAId: -1,
+    bodyBId: -1,
+    elapsedMs: 0,
+    durationMs: MAGNET_PULL_DURATION_MS,
+  };
+  private readonly runMilestoneBoosts = new Set<number>();
+
+  private dropTimerMs = DROP_TIMER_MS;
+  private lastDropTickSec = 4;
+  private debugDropTimerFrozen = false;
 
   private dangerMs = 0;
   private lastReportedDanger = -1;
@@ -159,8 +186,7 @@ export class GameEngine {
     callbacks: GameCallbacks,
     initialBestScore: number,
     initialUnlocked: number[],
-    soundEnabled: boolean,
-    gyroEnabled = true
+    soundEnabled: boolean
   ) {
     this.canvas = canvas;
     this.callbacks = callbacks;
@@ -169,7 +195,6 @@ export class GameEngine {
       initialUnlocked && initialUnlocked.length > 0 ? initialUnlocked : [0]
     );
     this.unlockedSet.add(0);
-    this.gyroEnabled = gyroEnabled;
 
     this.sound = new SoundEngine(soundEnabled);
     this.renderer = new CanvasRenderer(canvas);
@@ -288,6 +313,7 @@ export class GameEngine {
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerCancel);
     window.addEventListener('resize', this.onWindowResize);
+    window.addEventListener('blur', this.onWindowBlur);
     window.addEventListener('devicemotion', this.onDeviceMotion);
     window.addEventListener('deviceorientation', this.onDeviceOrientation);
     window.addEventListener('keydown', this.onKeyDown);
@@ -300,6 +326,7 @@ export class GameEngine {
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
     window.removeEventListener('resize', this.onWindowResize);
+    window.removeEventListener('blur', this.onWindowBlur);
     window.removeEventListener('devicemotion', this.onDeviceMotion);
     window.removeEventListener('deviceorientation', this.onDeviceOrientation);
     window.removeEventListener('keydown', this.onKeyDown);
@@ -310,8 +337,16 @@ export class GameEngine {
     this.renderer.resize();
   };
 
+  private readonly onWindowBlur = (): void => {
+    this.keyLeftHeld = false;
+    this.keyRightHeld = false;
+    this.manualTiltDir = 0;
+    this.isDragging = false;
+    this.activePointerId = null;
+  };
+
   private readonly onDeviceOrientation = (event: DeviceOrientationEvent): void => {
-    if (!this.gyroEnabled || this.paused || this.isGameOver) return;
+    if (this.tiltBoostRemainingMs <= 0 || this.paused || this.isGameOver) return;
     const screenAngle =
       window.screen?.orientation?.angle ??
       (window as unknown as { orientation?: number }).orientation ??
@@ -329,11 +364,11 @@ export class GameEngine {
     if (rollDeg === null || !Number.isFinite(rollDeg)) return;
     const absDeg = Math.abs(rollDeg);
     if (absDeg <= GYRO_DEADZONE_DEG) {
-      this.targetTiltNorm = 0;
+      this.gyroTiltNorm = 0;
       return;
     }
     const norm = Math.min(1, (absDeg - GYRO_DEADZONE_DEG) / (GYRO_MAX_DEG - GYRO_DEADZONE_DEG));
-    this.targetTiltNorm = rollDeg < 0 ? -norm : norm;
+    this.gyroTiltNorm = rollDeg < 0 ? -norm : norm;
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -491,9 +526,9 @@ export class GameEngine {
     return body;
   }
 
-  private tryDropHeldItem(): void {
+  private tryDropHeldItem(force = false): void {
     const now = performance.now();
-    if (now - this.lastDropAt < DROP_COOLDOWN_MS) return;
+    if (!force && now - this.lastDropAt < DROP_COOLDOWN_MS) return;
 
     const dropLevel = this.heldLevel;
     const dropX = this.clampAimX(this.aimX, dropLevel);
@@ -510,9 +545,21 @@ export class GameEngine {
     this.heldLevel = this.nextLevel;
     this.nextLevel = this.rollNextDropLevel();
     this.heldScaleAgeMs = 0;
+    this.dropTimerMs = DROP_TIMER_MS;
+    this.lastDropTickSec = 4;
     this.aimX = this.clampAimX(this.aimX, this.heldLevel);
 
     this.callbacks.onNextItem(this.nextLevel);
+  }
+
+  private emitBoostState(): void {
+    this.callbacks.onBoostState({
+      shakeCharges: this.shakeCharges,
+      tiltCharges: this.tiltCharges,
+      magnetCharges: this.magnetCharges,
+      tiltActive: this.tiltBoostRemainingMs > 0,
+      magnetActive: this.magnetPull.active,
+    });
   }
 
   public start(): void {
@@ -521,7 +568,7 @@ export class GameEngine {
     this.lastFrameTime = performance.now();
     this.callbacks.onScore(this.score, this.bestScore);
     this.callbacks.onNextItem(this.nextLevel);
-    this.callbacks.onShakeCount(this.shakeCharges);
+    this.emitBoostState();
     this.callbacks.onDangerProgress(0, DANGER_LIMIT_MS / 1000);
     this.rafId = requestAnimationFrame(this.loop);
   }
@@ -560,12 +607,24 @@ export class GameEngine {
     this.comboCount = 0;
     this.lastMergeAt = -10000;
     this.shakeCharges = 2;
+    this.tiltCharges = 2;
+    this.magnetCharges = 1;
     this.shakeAmp = 0;
-    this.targetTiltNorm = 0;
+    this.tiltBoostRemainingMs = 0;
+    this.gyroTiltNorm = 0;
+    this.manualTiltDir = 0;
     this.tiltNorm = 0;
     this.keyLeftHeld = false;
     this.keyRightHeld = false;
     this.debugTiltOverride = null;
+    this.magnetPull.active = false;
+    this.magnetPull.bodyAId = -1;
+    this.magnetPull.bodyBId = -1;
+    this.magnetPull.elapsedMs = 0;
+    this.runMilestoneBoosts.clear();
+    this.dropTimerMs = DROP_TIMER_MS;
+    this.lastDropTickSec = 4;
+    this.debugDropTimerFrozen = false;
     this.engine.gravity.x = 0;
     this.engine.gravity.y = BASE_GRAVITY;
     this.dangerMs = 0;
@@ -588,27 +647,33 @@ export class GameEngine {
 
     this.callbacks.onScore(this.score, this.bestScore);
     this.callbacks.onNextItem(this.nextLevel);
-    this.callbacks.onShakeCount(this.shakeCharges);
+    this.emitBoostState();
     this.callbacks.onDangerProgress(0, DANGER_LIMIT_MS / 1000);
   }
 
   public setPaused(paused: boolean): void {
     this.paused = paused;
-    if (!paused) {
+    if (paused) {
+      this.keyLeftHeld = false;
+      this.keyRightHeld = false;
+      this.manualTiltDir = 0;
+      this.isDragging = false;
+      this.activePointerId = null;
+    } else {
       this.lastFrameTime = performance.now();
+      if (!this.isGameOver) {
+        if (this.dropCount === 0) {
+          this.dropTimerMs = DROP_TIMER_MS;
+          this.lastDropTickSec = 4;
+        } else {
+          this.dropTimerMs = Math.max(this.dropTimerMs, 1200);
+        }
+      }
     }
   }
 
   public setSoundEnabled(enabled: boolean): void {
     this.sound.setEnabled(enabled);
-  }
-
-  public setGyroEnabled(enabled: boolean): void {
-    this.gyroEnabled = enabled;
-    if (!enabled) {
-      this.targetTiltNorm = 0;
-      this.debugTiltOverride = null;
-    }
   }
 
   public async requestGyroPermission(): Promise<'granted' | 'denied' | 'unsupported'> {
@@ -621,16 +686,168 @@ export class GameEngine {
     if (typeof doe.requestPermission === 'function') {
       try {
         const res = await doe.requestPermission();
-        if (res === 'granted') {
-          this.gyroEnabled = true;
-          return 'granted';
-        }
-        return 'denied';
+        return res === 'granted' ? 'granted' : 'denied';
       } catch {
         return 'denied';
       }
     }
     return 'granted';
+  }
+
+  public setManualTilt(dir: -1 | 0 | 1): void {
+    this.manualTiltDir = dir;
+  }
+
+  public triggerTiltBoost(): boolean {
+    if (this.paused || this.isGameOver || this.tiltCharges <= 0 || this.tiltBoostRemainingMs > 0) {
+      return false;
+    }
+    this.sound.unlock();
+    this.tiltCharges--;
+    this.tiltBoostRemainingMs = TILT_BOOST_DURATION_MS;
+    this.gyroTiltNorm = 0;
+    this.manualTiltDir = 0;
+    this.sound.playTiltActivate();
+    this.emitBoostState();
+    void this.requestGyroPermission();
+    return true;
+  }
+
+  public triggerMagnet(): 'activated' | 'no_pair' | 'no_charges' | 'busy' {
+    if (this.paused || this.isGameOver || this.magnetPull.active) return 'busy';
+    if (this.magnetCharges <= 0) return 'no_charges';
+
+    const bodies = Matter.Composite.allBodies(this.engine.world);
+    const items: Matter.Body[] = [];
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      if (b.isStatic) continue;
+      const p = b.plugin as ItemPluginData | undefined;
+      if (!p?.isItem || p.merged) continue;
+      items.push(b);
+    }
+
+    let bestA: Matter.Body | null = null;
+    let bestB: Matter.Body | null = null;
+    let bestDist = Infinity;
+    let bestLevel = -1;
+
+    for (let i = 0; i < items.length; i++) {
+      const a = items[i];
+      const lvlA = (a.plugin as ItemPluginData).level;
+      for (let j = i + 1; j < items.length; j++) {
+        const b = items[j];
+        const lvlB = (b.plugin as ItemPluginData).level;
+        if (lvlA !== lvlB) continue;
+
+        const dist = Math.hypot(b.position.x - a.position.x, b.position.y - a.position.y);
+        if (
+          dist < bestDist - 4 ||
+          (Math.abs(dist - bestDist) <= 4 && lvlA > bestLevel)
+        ) {
+          bestA = a;
+          bestB = b;
+          bestDist = dist;
+          bestLevel = lvlA;
+        }
+      }
+    }
+
+    if (!bestA || !bestB) {
+      this.sound.unlock();
+      this.sound.playUiClick();
+      return 'no_pair';
+    }
+
+    this.sound.unlock();
+    this.magnetCharges--;
+    this.magnetPull = {
+      active: true,
+      bodyAId: bestA.id,
+      bodyBId: bestB.id,
+      elapsedMs: 0,
+      durationMs: MAGNET_PULL_DURATION_MS,
+    };
+    this.sound.playMagnet();
+    this.emitBoostState();
+    return 'activated';
+  }
+
+  private stepMagnetPull(): void {
+    const bodies = Matter.Composite.allBodies(this.engine.world);
+    let bodyA: Matter.Body | null = null;
+    let bodyB: Matter.Body | null = null;
+
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
+      if (b.id === this.magnetPull.bodyAId) bodyA = b;
+      else if (b.id === this.magnetPull.bodyBId) bodyB = b;
+    }
+
+    const pA = bodyA?.plugin as ItemPluginData | undefined;
+    const pB = bodyB?.plugin as ItemPluginData | undefined;
+    if (!bodyA || !bodyB || !pA?.isItem || !pB?.isItem || pA.merged || pB.merged) {
+      this.magnetPull.active = false;
+      this.emitBoostState();
+      return;
+    }
+
+    const dx = bodyB.position.x - bodyA.position.x;
+    const dy = bodyB.position.y - bodyA.position.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist > 1) {
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const u = Math.min(1, this.magnetPull.elapsedMs / this.magnetPull.durationMs);
+      const pullSpeed = 7.0 + 9.0 * u;
+      const liftY = -0.55 - 0.85 * u;
+
+      const targetVxA = nx * pullSpeed;
+      const targetVyA = ny * pullSpeed + liftY;
+      const targetVxB = -nx * pullSpeed;
+      const targetVyB = -ny * pullSpeed + liftY;
+
+      Matter.Body.setVelocity(bodyA, {
+        x: bodyA.velocity.x + (targetVxA - bodyA.velocity.x) * 0.38,
+        y: bodyA.velocity.y + (targetVyA - bodyA.velocity.y) * 0.38,
+      });
+      Matter.Body.setVelocity(bodyB, {
+        x: bodyB.velocity.x + (targetVxB - bodyB.velocity.x) * 0.38,
+        y: bodyB.velocity.y + (targetVyB - bodyB.velocity.y) * 0.38,
+      });
+
+      const segLenSq = dist * dist;
+      const perpX = -ny;
+      const perpY = nx;
+      for (let i = 0; i < bodies.length; i++) {
+        const c = bodies[i];
+        if (c.isStatic || c.id === bodyA.id || c.id === bodyB.id) continue;
+        const pc = c.plugin as ItemPluginData | undefined;
+        if (!pc?.isItem || pc.merged) continue;
+        const rx = c.position.x - bodyA.position.x;
+        const ry = c.position.y - bodyA.position.y;
+        const t = (rx * dx + ry * dy) / segLenSq;
+        if (t > 0.12 && t < 0.88) {
+          const projX = bodyA.position.x + t * dx;
+          const projY = bodyA.position.y + t * dy;
+          const perpDist = Math.hypot(c.position.x - projX, c.position.y - projY);
+          if (perpDist < 38) {
+            const side = rx * perpX + ry * perpY >= 0 ? 1 : -1;
+            Matter.Body.setVelocity(c, {
+              x: c.velocity.x + perpX * side * 1.4,
+              y: c.velocity.y + perpY * side * 1.4 - 0.4,
+            });
+          }
+        }
+      }
+    }
+
+    this.magnetPull.elapsedMs += FIXED_STEP_MS;
+    if (this.magnetPull.elapsedMs >= this.magnetPull.durationMs) {
+      this.magnetPull.active = false;
+      this.emitBoostState();
+    }
   }
 
   public playUiClick(): void {
@@ -643,7 +860,7 @@ export class GameEngine {
     this.sound.unlock();
 
     this.shakeCharges--;
-    this.callbacks.onShakeCount(this.shakeCharges);
+    this.emitBoostState();
 
     const bodies = Matter.Composite.allBodies(this.engine.world);
     for (let i = 0; i < bodies.length; i++) {
@@ -665,9 +882,40 @@ export class GameEngine {
     return true;
   }
 
-  public addShakeCharge(delta = 1): void {
-    this.shakeCharges = Math.max(0, this.shakeCharges + delta);
-    this.callbacks.onShakeCount(this.shakeCharges);
+  public addBoostCharge(type: BoostType, delta = 1): void {
+    if (type === 'shake') {
+      this.shakeCharges = Math.max(0, Math.min(MAX_BOOST_CHARGES, this.shakeCharges + delta));
+    } else if (type === 'tilt') {
+      this.tiltCharges = Math.max(0, Math.min(MAX_BOOST_CHARGES, this.tiltCharges + delta));
+    } else {
+      this.magnetCharges = Math.max(0, Math.min(MAX_BOOST_CHARGES, this.magnetCharges + delta));
+    }
+    this.emitBoostState();
+  }
+
+  private grantRewardBoost(reason: string): void {
+    const order: BoostType[] =
+      this.magnetCharges < 2 ? ['magnet', 'tilt', 'shake'] : ['tilt', 'shake', 'magnet'];
+    let picked: BoostType | null = null;
+    let lowestCount = MAX_BOOST_CHARGES;
+
+    for (let i = 0; i < order.length; i++) {
+      const t = order[i];
+      const count =
+        t === 'shake' ? this.shakeCharges : t === 'tilt' ? this.tiltCharges : this.magnetCharges;
+      if (count < MAX_BOOST_CHARGES && count < lowestCount) {
+        lowestCount = count;
+        picked = t;
+      }
+    }
+
+    if (!picked) return;
+    if (picked === 'shake') this.shakeCharges++;
+    else if (picked === 'tilt') this.tiltCharges++;
+    else this.magnetCharges++;
+
+    this.emitBoostState();
+    this.callbacks.onBoostEarned?.(picked, reason);
   }
 
   public getSnapshot(): GameSnapshot {
@@ -676,6 +924,8 @@ export class GameEngine {
       bestScore: this.bestScore,
       maxLevelReached: this.maxLevelReached,
       shakeCharges: this.shakeCharges,
+      tiltCharges: this.tiltCharges,
+      magnetCharges: this.magnetCharges,
       bodyCount: this.getItemBodyCount(),
     };
   }
@@ -722,15 +972,27 @@ export class GameEngine {
         }
       }
 
+      if (this.tiltBoostRemainingMs > 0 && !this.epicReveal.active) {
+        this.tiltBoostRemainingMs = Math.max(0, this.tiltBoostRemainingMs - dtMs);
+        if (this.tiltBoostRemainingMs === 0) {
+          this.gyroTiltNorm = 0;
+          this.manualTiltDir = 0;
+          this.keyLeftHeld = false;
+          this.keyRightHeld = false;
+          this.emitBoostState();
+        }
+      }
+
+      const tiltActive = this.tiltBoostRemainingMs > 0;
       const keyboardDir = (this.keyRightHeld ? 1 : 0) - (this.keyLeftHeld ? 1 : 0);
-      const desiredTilt =
-        this.debugTiltOverride !== null
-          ? this.debugTiltOverride
-          : keyboardDir !== 0
-            ? keyboardDir * 0.85
-            : this.gyroEnabled
-              ? this.targetTiltNorm
-              : 0;
+      const steerDir = this.manualTiltDir !== 0 ? this.manualTiltDir : keyboardDir;
+      let desiredTilt = 0;
+      if (this.debugTiltOverride !== null) {
+        desiredTilt = this.debugTiltOverride;
+      } else if (tiltActive) {
+        desiredTilt = steerDir !== 0 ? steerDir * 0.92 : this.gyroTiltNorm;
+      }
+
       const alpha = Math.min(1, dtMs * 0.014);
       this.tiltNorm += (desiredTilt - this.tiltNorm) * alpha;
       if (Math.abs(this.tiltNorm) < 0.002 && desiredTilt === 0) {
@@ -743,10 +1005,30 @@ export class GameEngine {
 
       this.accumulator += dtMs * timeScale;
       while (this.accumulator >= FIXED_STEP_MS) {
+        if (this.magnetPull.active) {
+          this.stepMagnetPull();
+        }
         Matter.Engine.update(this.engine, FIXED_STEP_MS);
         this.accumulator -= FIXED_STEP_MS;
         this.clampBodies();
         this.processMergeQueue(now);
+      }
+
+      if (
+        !this.epicReveal.active &&
+        !this.debugDropTimerFrozen &&
+        now - this.lastDropAt >= DROP_COOLDOWN_MS
+      ) {
+        this.dropTimerMs = Math.max(0, this.dropTimerMs - dtMs);
+        if (this.dropTimerMs <= 1000 && this.dropTimerMs > 0 && this.lastDropTickSec > 1) {
+          this.lastDropTickSec = 1;
+          this.sound.playDropTimerTick();
+        }
+        if (this.dropTimerMs <= 0) {
+          this.isDragging = false;
+          this.activePointerId = null;
+          this.tryDropHeldItem(true);
+        }
       }
 
       this.updateSpawnAnimations(dtMs * (0.45 + 0.55 * timeScale));
@@ -834,6 +1116,17 @@ export class GameEngine {
       pA.merged = true;
       pB.merged = true;
 
+      if (
+        this.magnetPull.active &&
+        (a.id === this.magnetPull.bodyAId ||
+          b.id === this.magnetPull.bodyAId ||
+          a.id === this.magnetPull.bodyBId ||
+          b.id === this.magnetPull.bodyBId)
+      ) {
+        this.magnetPull.active = false;
+        this.emitBoostState();
+      }
+
       const level = pA.level;
       const mx = (a.position.x + b.position.x) * 0.5;
       const my = (a.position.y + b.position.y) * 0.5;
@@ -917,6 +1210,16 @@ export class GameEngine {
         this.startEpicReveal(nextLevel, mergedBody, now);
       } else {
         this.renderer.spawnHappyFace(safeX, safeY - 22, nextLevel, this.comboCount, now, false);
+      }
+
+      if (
+        (nextLevel === 3 || nextLevel === 4 || nextLevel === 5) &&
+        !this.runMilestoneBoosts.has(nextLevel)
+      ) {
+        this.runMilestoneBoosts.add(nextLevel);
+        this.grantRewardBoost(ITEMS_CONFIG[nextLevel].name);
+      } else if (this.comboCount === 3) {
+        this.grantRewardBoost('COMBO ×3');
       }
     }
   }
@@ -1074,6 +1377,12 @@ export class GameEngine {
     const bodies = Matter.Composite.allBodies(this.engine.world);
     let count = 0;
     let spotlightIndex = -1;
+    let magnetAx = 0;
+    let magnetAy = 0;
+    let magnetBx = 0;
+    let magnetBy = 0;
+    let foundMagnetA = false;
+    let foundMagnetB = false;
 
     for (let i = 0; i < bodies.length; i++) {
       const b = bodies[i];
@@ -1085,6 +1394,18 @@ export class GameEngine {
         spotlightIndex = count;
         this.epicReveal.x = b.position.x;
         this.epicReveal.y = b.position.y;
+      }
+
+      if (this.magnetPull.active) {
+        if (b.id === this.magnetPull.bodyAId) {
+          magnetAx = b.position.x;
+          magnetAy = b.position.y;
+          foundMagnetA = true;
+        } else if (b.id === this.magnetPull.bodyBId) {
+          magnetBx = b.position.x;
+          magnetBy = b.position.y;
+          foundMagnetB = true;
+        }
       }
 
       const scale = this.computePopScale(p.spawnAgeMs, p.fromMerge, p.level);
@@ -1115,6 +1436,10 @@ export class GameEngine {
     const showHeld = !this.isGameOver && now - this.lastDropAt >= DROP_COOLDOWN_MS * 0.72;
     const heldT = Math.min(1, this.heldScaleAgeMs / 180);
     const heldScale = 0.72 + 0.28 * (1 - (1 - heldT) * (1 - heldT));
+    const dropTimerRatio =
+      now - this.lastDropAt < DROP_COOLDOWN_MS
+        ? 1
+        : Math.max(0, Math.min(1, this.dropTimerMs / DROP_TIMER_MS));
 
     const dangerProgress = this.dangerMs / DANGER_LIMIT_MS;
     let shakeOffsetX = this.shakeAmp > 0 ? Math.sin(this.shakePhase * 2.4) * this.shakeAmp : 0;
@@ -1127,18 +1452,37 @@ export class GameEngine {
       shakeOffsetY += Math.cos(now * 0.072) * anxiety * 0.6;
     }
 
+    const tiltBoostActive = this.tiltBoostRemainingMs > 0;
+    const magnetBeamActive = this.magnetPull.active && foundMagnetA && foundMagnetB;
+
     this.renderer.render({
       bodies: this.renderBodiesBuf,
       aimX: this.aimX,
       heldLevel: this.heldLevel,
       showHeld,
       heldScale,
+      dropTimerRatio,
       aimRayBottomY: this.computeAimRayBottomY(this.aimX),
       dangerProgress,
       dangerSecondsLeft: Math.max(0, (DANGER_LIMIT_MS - this.dangerMs) / 1000),
       shakeOffsetX,
       shakeOffsetY,
       tiltNorm: this.tiltNorm,
+      tiltBoostActive,
+      tiltBoostSecondsLeft: this.tiltBoostRemainingMs / 1000,
+      tiltBoostProgress: tiltBoostActive
+        ? Math.max(0, Math.min(1, this.tiltBoostRemainingMs / TILT_BOOST_DURATION_MS))
+        : 0,
+      magnetBeam: {
+        active: magnetBeamActive,
+        ax: magnetAx,
+        ay: magnetAy,
+        bx: magnetBx,
+        by: magnetBy,
+        progress: magnetBeamActive
+          ? Math.min(1, this.magnetPull.elapsedMs / this.magnetPull.durationMs)
+          : 0,
+      },
       nowMs: now,
       epicReveal: {
         active: this.epicReveal.active,
@@ -1230,6 +1574,19 @@ export class GameEngine {
           this.engine.gravity.y = BASE_GRAVITY * Math.cos(gravAngle);
         }
       },
+      setDropTimerRatio: (ratio: number | null) => {
+        if (ratio === null) {
+          this.debugDropTimerFrozen = false;
+        } else {
+          this.debugDropTimerFrozen = true;
+          const clamped = Math.max(0, Math.min(1, ratio));
+          this.dropTimerMs = clamped * DROP_TIMER_MS;
+        }
+      },
+      triggerTiltBoost: () => this.triggerTiltBoost(),
+      setManualTilt: (dir: -1 | 0 | 1) => this.setManualTilt(dir),
+      triggerMagnetBoost: () => this.triggerMagnet(),
+      getDropTimerMs: () => this.dropTimerMs,
       triggerHappyFaceDemo: () => {
         const cx = CANVAS_LOGICAL_W * 0.5;
         const cy = BOX_METRICS.top + BOX_METRICS.height * 0.45;

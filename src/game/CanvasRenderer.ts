@@ -23,18 +23,32 @@ export interface EpicRevealRenderState {
   progress: number;
 }
 
+export interface MagnetBeamRenderState {
+  active: boolean;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  progress: number;
+}
+
 export interface RenderState {
   bodies: readonly RenderBody[];
   aimX: number;
   heldLevel: number;
   showHeld: boolean;
   heldScale: number;
+  dropTimerRatio: number;
   aimRayBottomY: number;
   dangerProgress: number;
   dangerSecondsLeft: number;
   shakeOffsetX: number;
   shakeOffsetY: number;
   tiltNorm: number;
+  tiltBoostActive: boolean;
+  tiltBoostSecondsLeft: number;
+  tiltBoostProgress: number;
+  magnetBeam: MagnetBeamRenderState;
   nowMs: number;
   epicReveal: EpicRevealRenderState;
 }
@@ -92,6 +106,27 @@ const FALLBACK_COLORS = [
 
 const PARTICLE_PALETTE = ['#FF5A1F', '#FF9F1C', '#FFD166', '#1B1C1E', '#FFF8EC'];
 const PS5_PARTICLE_PALETTE = ['#FF5A1F', '#38BDF8', '#FFD166', '#FFFFFF', '#7DD3FC'];
+
+function lerpChannel(a: number, b: number, t: number): number {
+  return Math.round(a + (b - a) * t);
+}
+
+function getDropTimerColor(ratio: number): string {
+  const r = Math.max(0, Math.min(1, ratio));
+  if (r >= 0.55) {
+    // Green #22C55E -> Amber #EAB308
+    const t = (1 - r) / 0.45;
+    return `rgb(${lerpChannel(34, 234, t)}, ${lerpChannel(197, 179, t)}, ${lerpChannel(94, 8, t)})`;
+  }
+  if (r >= 0.22) {
+    // Amber #EAB308 -> Signal Orange #FF5A1F
+    const t = (0.55 - r) / 0.33;
+    return `rgb(${lerpChannel(234, 255, t)}, ${lerpChannel(179, 90, t)}, ${lerpChannel(8, 31, t)})`;
+  }
+  // Signal Orange #FF5A1F -> Red #EF4444
+  const t = (0.22 - r) / 0.22;
+  return `rgb(${lerpChannel(255, 239, t)}, ${lerpChannel(90, 68, t)}, ${lerpChannel(31, 68, t)})`;
+}
 
 export class CanvasRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -678,7 +713,7 @@ export class CanvasRenderer {
 
     const boxCenterX = CANVAS_LOGICAL_W * 0.5;
     const boxCenterY = BOX_METRICS.top + BOX_METRICS.height * 0.5;
-    const visualTiltRad = state.tiltNorm * ((5.5 * Math.PI) / 180);
+    const visualTiltRad = state.tiltNorm * ((6.2 * Math.PI) / 180);
 
     ctx.save();
     ctx.translate(state.shakeOffsetX, state.shakeOffsetY);
@@ -725,9 +760,24 @@ export class CanvasRenderer {
       }
     }
 
-    // 7. Held / aiming item at (aimX, SPAWN_Y)
+    // 6c. Active Magnet Beam connecting paired items
+    if (state.magnetBeam.active) {
+      this.drawMagnetBeam(ctx, state.magnetBeam, state.nowMs);
+    }
+
+    // 7. Held / aiming item at (aimX, SPAWN_Y) + 3.0s Green->Red drop countdown ring
     if (state.showHeld) {
       this.drawItem(ctx, state.heldLevel, state.aimX, BOX_METRICS.spawnY, 0, state.heldScale);
+      if (!state.epicReveal.active) {
+        this.drawHeldDropTimerRing(
+          ctx,
+          state.aimX,
+          BOX_METRICS.spawnY,
+          state.heldLevel,
+          state.dropTimerRatio,
+          state.nowMs
+        );
+      }
     }
 
     // 8. Pooled particles, optional ghost happy face reaction, & floating COMBO / +score labels
@@ -737,6 +787,20 @@ export class CanvasRenderer {
 
     // 9. Front cached acrylic glass overlay
     ctx.drawImage(this.frontCache, 0, 0, CANVAS_LOGICAL_W, CANVAS_LOGICAL_H);
+
+    // 9a. Active Tilt orange edge accent along basket side rails
+    if (state.tiltBoostActive) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 90, 31, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(BOX_METRICS.left + 1, BOX_METRICS.top + 4);
+      ctx.lineTo(BOX_METRICS.left + 1, BOX_METRICS.bottom - 4);
+      ctx.moveTo(BOX_METRICS.right - 1, BOX_METRICS.top + 4);
+      ctx.lineTo(BOX_METRICS.right - 1, BOX_METRICS.bottom - 4);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 9b. Pulsing acrylic chamber danger frame & topmost unobstructed danger countdown pill
     if (state.dangerProgress > 0.01) {
@@ -763,11 +827,18 @@ export class CanvasRenderer {
 
     ctx.restore();
 
-    // 10. Dieter Rams Inclinometer Level Bar below bottom slab
-    ctx.save();
-    ctx.translate(state.shakeOffsetX, state.shakeOffsetY);
-    this.drawInclinometer(ctx, state.tiltNorm);
-    ctx.restore();
+    // 10. Active-Only Dieter Rams Tilt Instrument Pill below bottom slab
+    if (state.tiltBoostActive || Math.abs(state.tiltNorm) >= 0.02) {
+      ctx.save();
+      ctx.translate(state.shakeOffsetX, state.shakeOffsetY);
+      this.drawInclinometer(
+        ctx,
+        state.tiltNorm,
+        state.tiltBoostSecondsLeft,
+        state.tiltBoostProgress
+      );
+      ctx.restore();
+    }
   }
 
   private drawDangerLine(
@@ -1120,7 +1191,7 @@ export class CanvasRenderer {
   ): void {
     const startY = BOX_METRICS.spawnY + 18;
     const dy = Math.max(20, rayBottomY - startY);
-    const gravSlope = Math.tan(tiltNorm * ((26 * Math.PI) / 180));
+    const gravSlope = Math.tan(tiltNorm * ((28 * Math.PI) / 180));
     const minWallX = BOX_METRICS.left + 8;
     const maxWallX = BOX_METRICS.right - 8;
 
@@ -1154,41 +1225,197 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  private drawInclinometer(ctx: CanvasRenderingContext2D, tiltNorm: number): void {
-    const cx = CANVAS_LOGICAL_W * 0.5;
-    const y = BOX_METRICS.bottom + 20;
-    const halfTrack = 34;
-    const isTilted = Math.abs(tiltNorm) >= 0.05;
+  private drawHeldDropTimerRing(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    heldLevel: number,
+    ratio: number,
+    nowMs: number
+  ): void {
+    const cfg = ITEMS_CONFIG[heldLevel];
+    if (!cfg) return;
+    const clampedRatio = Math.max(0, Math.min(1, ratio));
+    const baseR = Math.min(33, Math.max(24, Math.min(cfg.drawW, cfg.drawH) * 0.41));
+    const pulse = clampedRatio < 0.34 ? 1 + 0.06 * Math.sin(nowMs * 0.028) : 1;
+    const radius = baseR * pulse;
+    const color = getDropTimerColor(clampedRatio);
 
     ctx.save();
-    // Hairline track
-    ctx.strokeStyle = '#D8D4CA';
-    ctx.lineWidth = 1.5;
+
+    // 1. Soft translucent dark track ring
+    ctx.strokeStyle = 'rgba(27, 28, 30, 0.42)';
+    ctx.lineWidth = 6.5;
     ctx.beginPath();
-    ctx.moveTo(cx - halfTrack, y);
-    ctx.lineTo(cx + halfTrack, y);
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // End ticks & center zero tick
-    ctx.strokeStyle = '#6E6C66';
+    // 2. Crisp white outer hairline ring
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(x, y, radius + 3.2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 3. Active countdown arc winding clockwise from top
+    if (clampedRatio > 0.008) {
+      const startAngle = -Math.PI * 0.5;
+      const endAngle = startAngle + Math.PI * 2 * clampedRatio;
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(x, y, radius, startAngle, endAngle);
+      ctx.stroke();
+
+      // 4. Crisp leading tip dot
+      const tipX = x + Math.cos(endAngle) * radius;
+      const tipY = y + Math.sin(endAngle) * radius;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  private drawMagnetBeam(
+    ctx: CanvasRenderingContext2D,
+    beam: MagnetBeamRenderState,
+    nowMs: number
+  ): void {
+    const midX = (beam.ax + beam.bx) * 0.5;
+    const midY = (beam.ay + beam.by) * 0.5;
+    const lockR = 28 + 4 * Math.sin(nowMs * 0.02);
+
+    ctx.save();
+
+    // 1. Wide translucent outer cyan beam
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.26)';
+    ctx.lineWidth = 9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(beam.ax, beam.ay);
+    ctx.lineTo(beam.bx, beam.by);
+    ctx.stroke();
+
+    // 2. Crisp animated dashed core converging toward midpoint
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([8, 6]);
+    ctx.lineDashOffset = -(nowMs * 0.08);
+    ctx.beginPath();
+    ctx.moveTo(beam.ax, beam.ay);
+    ctx.lineTo(midX, midY);
+    ctx.moveTo(beam.bx, beam.by);
+    ctx.lineTo(midX, midY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 3. Target lock rings around A and B
+    const targets: [number, number][] = [
+      [beam.ax, beam.ay],
+      [beam.bx, beam.by],
+    ];
+    for (let i = 0; i < targets.length; i++) {
+      const [tx, ty] = targets[i];
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(tx, ty, lockR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FF5A1F';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.lineDashOffset = nowMs * 0.04;
+      ctx.beginPath();
+      ctx.arc(tx, ty, lockR - 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 4. Midpoint signal-orange spark dot
+    ctx.fillStyle = '#FF5A1F';
+    ctx.beginPath();
+    ctx.arc(midX, midY, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(midX, midY, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  private drawInclinometer(
+    ctx: CanvasRenderingContext2D,
+    tiltNorm: number,
+    secondsLeft: number,
+    progress: number
+  ): void {
+    const cx = CANVAS_LOGICAL_W * 0.5;
+    const y = BOX_METRICS.bottom + 18;
+    const pillW = 224;
+    const pillH = 22;
+
+    ctx.save();
+    ctx.translate(cx, y);
+
+    this.roundedRectPath(ctx, -pillW * 0.5, -pillH * 0.5, pillW, pillH, 11);
+    ctx.fillStyle = '#1B1C1E';
+    ctx.fill();
+    ctx.strokeStyle = '#FF5A1F';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    // Clipped draining orange progress bar at bottom of pill
+    ctx.save();
+    this.roundedRectPath(ctx, -pillW * 0.5 + 1, -pillH * 0.5 + 1, pillW - 2, pillH - 2, 10);
+    ctx.clip();
+    const remainRatio = Math.max(0, Math.min(1, progress));
+    const barPad = 12;
+    const barW = (pillW - barPad * 2) * remainRatio;
+    ctx.fillStyle = '#FF5A1F';
+    ctx.fillRect(-pillW * 0.5 + barPad, pillH * 0.5 - 3, barW, 2.5);
+    ctx.restore();
+
+    // Left mini track with zero tick and moving orange bubble
+    const trackCenterX = -pillW * 0.5 + 48;
+    const trackHalf = 30;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(trackCenterX - trackHalf, -1);
+    ctx.lineTo(trackCenterX + trackHalf, -1);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(cx - halfTrack, y - 3);
-    ctx.lineTo(cx - halfTrack, y + 3);
-    ctx.moveTo(cx + halfTrack, y - 3);
-    ctx.lineTo(cx + halfTrack, y + 3);
-    ctx.moveTo(cx, y - 4);
-    ctx.lineTo(cx, y + 4);
+    ctx.moveTo(trackCenterX, -4.5);
+    ctx.lineTo(trackCenterX, 2.5);
     ctx.stroke();
 
-    // Moving pill bubble
     const clampedTilt = Math.max(-1, Math.min(1, tiltNorm));
-    const pillX = cx + clampedTilt * 26;
-    const pillW = 10;
-    const pillH = 4;
-    this.roundedRectPath(ctx, pillX - pillW * 0.5, y - pillH * 0.5, pillW, pillH, 2);
-    ctx.fillStyle = isTilted ? '#FF5A1F' : '#6E6C66';
+    const bubbleX = trackCenterX + clampedTilt * (trackHalf - 6);
+    this.roundedRectPath(ctx, bubbleX - 5, -3.5, 10, 5, 2.5);
+    ctx.fillStyle = '#FF5A1F';
     ctx.fill();
+
+    // Right monospace timer text
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`КРЕН · ${Math.max(0, secondsLeft).toFixed(1)}с`, 38, -1);
+
     ctx.restore();
   }
 
