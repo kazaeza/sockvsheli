@@ -75,7 +75,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       </button>
 
       <h1 className="text-[16px] font-semibold tracking-[-0.015em] text-[#1B1C1E] whitespace-nowrap select-none">
-        Носок → Вертолёт
+        Опять носки
       </h1>
 
       <div className="flex items-center gap-0.5 -mr-1.5">

@@ -389,17 +389,20 @@ export const App: React.FC = () => {
       <main
         className="workshop-shell"
         data-max={bridgeInfo.isMaxApp ? 'true' : 'false'}
+        data-intro={showStartScreen && !isCollectionOpen ? 'true' : 'false'}
       >
-        <HeaderBar
-          isMaxApp={bridgeInfo.isMaxApp}
-          isCollectionOpen={isCollectionOpen}
-          soundEnabled={soundEnabled}
-          gyroEnabled={gyroEnabled}
-          onBack={handleBack}
-          onToggleSound={handleToggleSound}
-          onToggleGyro={() => void handleToggleGyro()}
-          onRestart={handleRestart}
-        />
+        {!(showStartScreen && !isCollectionOpen) ? (
+          <HeaderBar
+            isMaxApp={bridgeInfo.isMaxApp}
+            isCollectionOpen={isCollectionOpen}
+            soundEnabled={soundEnabled}
+            gyroEnabled={gyroEnabled}
+            onBack={handleBack}
+            onToggleSound={handleToggleSound}
+            onToggleGyro={() => void handleToggleGyro()}
+            onRestart={handleRestart}
+          />
+        ) : null}
 
         {/* Floating status feedback pill (zero layout shift) */}
         {statusMessage ? (
@@ -426,13 +429,7 @@ export const App: React.FC = () => {
             }}
           />
         ) : showStartScreen ? (
-          <StartScreen
-            bestScore={bestScore}
-            hasWonHeli={hasWonHeli}
-            hasWonPs5={hasWonPs5}
-            onStart={handleStartGame}
-            onOpenPrizes={handleOpenPrizes}
-          />
+          <StartScreen onStart={handleStartGame} />
         ) : null}
 
         {/* Keep GamePlay & Canvas mounted when StartScreen or CollectionView is open so GameEngine never unmounts */}

@@ -116,7 +116,7 @@ export async function generateShareCard(params: ShareCardParams): Promise<string
   ctx.font = '600 28px "JetBrains Mono", monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('SERIES // 02-23', padX, 130);
+  ctx.fillText('НОСОК → ВЕРТОЛЁТ → PS5', padX, 130);
 
   ctx.textAlign = 'right';
   ctx.fillText('MAX MINI APP', CARD_W - padX, 130);
@@ -129,9 +129,9 @@ export async function generateShareCard(params: ShareCardParams): Promise<string
   ctx.stroke();
 
   ctx.fillStyle = '#1B1C1E';
-  ctx.font = '800 58px "Golos Text", system-ui, sans-serif';
+  ctx.font = '800 62px "Golos Text", system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('НОСОК → ВЕРТОЛЁТ', CARD_W / 2, 248);
+  ctx.fillText('ОПЯТЬ НОСКИ', CARD_W / 2, 248);
 
   // 4. Score & Best Score readout panel
   const scoreBoxY = 324;

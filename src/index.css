@@ -41,6 +41,10 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+.font-display-tall {
+  font-family: 'Sofia Sans Extra Condensed', 'Arial Narrow', Impact, sans-serif;
+}
+
 .app-backdrop {
   width: 100%;
   height: 100dvh;
@@ -79,6 +83,11 @@ body,
 .workshop-shell[data-max='true']::before,
 .workshop-shell[data-max='true']::after {
   top: calc(env(safe-area-inset-top, 0px) + 28px);
+}
+
+.workshop-shell[data-intro='true']::before,
+.workshop-shell[data-intro='true']::after {
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
 }
 
 .workshop-shell::before {

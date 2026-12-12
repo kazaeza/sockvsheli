@@ -1,155 +1,212 @@
-import React from 'react';
-import { formatScore } from './TopHud';
+import React, { useEffect, useRef } from 'react';
 
 interface StartScreenProps {
-  bestScore: number;
-  hasWonHeli: boolean;
-  hasWonPs5: boolean;
   onStart: () => void;
-  onOpenPrizes: () => void;
 }
 
-export const StartScreen: React.FC<StartScreenProps> = ({
-  bestScore,
-  hasWonHeli,
-  hasWonPs5,
-  onStart,
-  onOpenPrizes,
-}) => {
+interface SockParticle {
+  x: number;
+  y: number;
+  size: number;
+  speedY: number;
+  angle: number;
+  spin: number;
+  swayPhase: number;
+  swaySpeed: number;
+  swayAmp: number;
+  alpha: number;
+}
+
+function createSockLayer(
+  count: number,
+  width: number,
+  height: number,
+  isFront: boolean
+): SockParticle[] {
+  const arr: SockParticle[] = [];
+  for (let i = 0; i < count; i++) {
+    const size = isFront ? 56 + Math.random() * 34 : 28 + Math.random() * 16;
+    const bandY = ((i + 0.15 + Math.random() * 0.7) / count) * (height + size * 2) - size;
+    arr.push({
+      x: 24 + Math.random() * Math.max(40, width - 48),
+      y: bandY,
+      size,
+      speedY: isFront ? 92 + Math.random() * 58 : 42 + Math.random() * 30,
+      angle: Math.random() * Math.PI * 2,
+      spin: (Math.random() - 0.5) * (isFront ? 1.8 : 1.0),
+      swayPhase: Math.random() * Math.PI * 2,
+      swaySpeed: 1.1 + Math.random() * 1.1,
+      swayAmp: isFront ? 14 + Math.random() * 12 : 6 + Math.random() * 6,
+      alpha: isFront ? 0.9 + Math.random() * 0.1 : 0.42 + Math.random() * 0.22,
+    });
+  }
+  return arr;
+}
+
+export const StartScreen: React.FC<StartScreenProps> = ({ onStart }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const backCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const frontCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const backCanvas = backCanvasRef.current;
+    const frontCanvas = frontCanvasRef.current;
+    if (!container || !backCanvas || !frontCanvas) return;
+
+    const backCtx = backCanvas.getContext('2d', { alpha: true });
+    const frontCtx = frontCanvas.getContext('2d', { alpha: true });
+    if (!backCtx || !frontCtx) return;
+
+    let width = Math.max(320, container.clientWidth);
+    let height = Math.max(480, container.clientHeight);
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const backSocks = createSockLayer(11, width, height, false);
+    const frontSocks = createSockLayer(8, width, height, true);
+
+    const sockImg = new Image();
+    let sockLoaded = false;
+    sockImg.onload = () => {
+      sockLoaded = true;
+    };
+    sockImg.src = './assets/items/sock.png';
+
+    const syncSize = () => {
+      const nextW = Math.max(240, container.clientWidth);
+      const nextH = Math.max(320, container.clientHeight);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = nextW;
+      height = nextH;
+
+      backCanvas.width = Math.round(width * dpr);
+      backCanvas.height = Math.round(height * dpr);
+      frontCanvas.width = Math.round(width * dpr);
+      frontCanvas.height = Math.round(height * dpr);
+    };
+
+    syncSize();
+    const ro = new ResizeObserver(syncSize);
+    ro.observe(container);
+
+    const drawLayer = (
+      ctx: CanvasRenderingContext2D,
+      socks: SockParticle[],
+      dtSec: number
+    ) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      for (let i = 0; i < socks.length; i++) {
+        const s = socks[i];
+        s.y += s.speedY * dtSec;
+        s.angle += s.spin * dtSec;
+        s.swayPhase += s.swaySpeed * dtSec;
+
+        if (s.y > height + s.size) {
+          s.y = -s.size;
+          s.x = 24 + Math.random() * Math.max(40, width - 48);
+        }
+
+        const drawX = s.x + Math.sin(s.swayPhase) * s.swayAmp;
+
+        ctx.save();
+        ctx.globalAlpha = s.alpha;
+        ctx.translate(drawX, s.y);
+        ctx.rotate(s.angle);
+
+        if (sockLoaded && sockImg.naturalWidth > 0) {
+          ctx.drawImage(sockImg, -s.size * 0.5, -s.size * 0.5, s.size, s.size);
+        } else {
+          ctx.fillStyle = '#8B8982';
+          ctx.beginPath();
+          ctx.roundRect(-s.size * 0.25, -s.size * 0.35, s.size * 0.5, s.size * 0.7, s.size * 0.2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    };
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const frame = (now: number) => {
+      const dtSec = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      drawLayer(backCtx, backSocks, dtSec);
+      drawLayer(frontCtx, frontSocks, dtSec);
+      rafId = requestAnimationFrame(frame);
+    };
+
+    rafId = requestAnimationFrame(frame);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, []);
+
   return (
     <div
-      className="flex-1 min-h-0 flex flex-col px-4 pt-0.5 pb-2.5 overflow-hidden select-none"
+      ref={containerRef}
+      className="relative flex-1 min-h-0 w-full h-full overflow-hidden select-none"
+      style={{ containerType: 'size' }}
       data-testid="start-screen"
     >
-      {/* Top Bold Copy Block */}
-      <div className="shrink-0">
-        <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#E3DFD5] text-[#6E6C66] font-mono-tabular text-[10px] font-semibold tracking-[0.06em] uppercase">
-          23 ФЕВРАЛЯ · СБОРКА ПОДАРКА
-        </div>
+      {/* Layer 1: Background Distant Sock-Fall */}
+      <canvas
+        ref={backCanvasRef}
+        className="absolute inset-0 z-10 w-full h-full pointer-events-none"
+      />
 
-        <h2
-          className="mt-1 font-extrabold text-[#1B1C1E] tracking-[-0.03em] leading-[1.02] uppercase"
-          style={{ fontSize: 'clamp(22px, 6.8vw, 30px)' }}
+      {/* Layer 2: Towering Full-Screen Poster Typography */}
+      <div
+        className="absolute inset-0 z-20 flex flex-col items-center justify-center pointer-events-none px-4"
+        aria-label="Опять носки"
+      >
+        <div
+          className="font-display-tall font-black uppercase text-[#1B1C1E] tracking-[-0.02em] text-center flex flex-col items-center justify-center"
+          style={{
+            fontSize: 'min(39cqw, 23cqh)',
+            lineHeight: 0.82,
+            rowGap: '0.08em',
+            transform: 'scaleY(2.15)',
+            transformOrigin: 'center center',
+          }}
         >
-          ХВАТИТ ДАРИТЬ НОСКИ.
-        </h2>
-
-        <p className="mt-1 text-[12.5px] sm:text-[13.5px] leading-[1.25] text-[#6E6C66] font-medium">
-          Сплавь пену и гель — собери Вертолёт или PS5.
-        </p>
-      </div>
-
-      {/* GIANT Full-Bleed Diorama Frame */}
-      <div className="flex-1 min-h-0 my-2 relative rounded-2xl overflow-hidden border border-[#D8D4CA] bg-[#F5F2ED] flex items-end justify-center">
-        <img
-          src="./assets/intro_scene.jpg"
-          alt="От носка до вертолёта и PS5"
-          className="w-full h-full object-contain object-bottom pointer-events-none"
-          draggable={false}
-        />
-
-        {/* Crisp Corner Registration Marks */}
-        <span className="pointer-events-none absolute top-2 left-2 w-2.5 h-2.5 border-t border-l border-[#1B1C1E]/25" />
-        <span className="pointer-events-none absolute top-2 right-2 w-2.5 h-2.5 border-t border-r border-[#1B1C1E]/25" />
-        <span className="pointer-events-none absolute bottom-2 left-2 w-2.5 h-2.5 border-b border-l border-[#1B1C1E]/25" />
-        <span className="pointer-events-none absolute bottom-2 right-2 w-2.5 h-2.5 border-b border-r border-[#1B1C1E]/25" />
-
-        {/* Top-Left Goal Badge (sits in clean open wall space) */}
-        <div className="pointer-events-none absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#1B1C1E]/95 border border-[#FF5A1F] flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-[#FF5A1F] animate-dot-pulse shrink-0" />
-          <span className="font-mono-tabular text-[10px] font-bold tracking-[0.04em] text-white uppercase">
-            ЦЕЛЬ: ВЕРТОЛЁТ → PS5
-          </span>
-        </div>
-
-        {/* Bottom-Left Crossed-Out Routine Gifts Tag */}
-        <div className="pointer-events-none absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#F5F3EE]/95 border border-[#D8D4CA] flex items-center gap-1.5">
-          <span className="font-mono-tabular text-[10px] font-bold tracking-[0.04em] text-[#FF5A1F] leading-none">
-            ✕
-          </span>
-          <span className="font-mono-tabular text-[10px] font-semibold tracking-[0.04em] text-[#1B1C1E] line-through decoration-[#FF5A1F] decoration-2 uppercase">
-            НОСКИ · ПЕНА · ГЕЛЬ
-          </span>
+          <span>ОПЯТЬ</span>
+          <span>НОСКИ</span>
         </div>
       </div>
 
-      {/* Clear 1-Row Upgrade Formula Strip */}
-      <div className="shrink-0 bg-[#F5F3EE] border border-[#D8D4CA] rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-1">
-        <img
-          src="./assets/items/sock.png"
-          alt="Носок"
-          className="w-6 h-6 sm:w-7 sm:h-7 object-contain pointer-events-none"
-          draggable={false}
-        />
-        <span className="font-mono-tabular text-[11px] font-bold text-[#6E6C66]">+</span>
-        <img
-          src="./assets/items/sock.png"
-          alt="Носок"
-          className="w-6 h-6 sm:w-7 sm:h-7 object-contain pointer-events-none"
-          draggable={false}
-        />
-        <span className="font-mono-tabular text-[11px] font-bold text-[#FF5A1F]">→</span>
-        <img
-          src="./assets/items/foam.png"
-          alt="Пена"
-          className="w-6 h-6 sm:w-7 sm:h-7 object-contain pointer-events-none"
-          draggable={false}
-        />
-        <span className="font-mono-tabular text-[11px] font-bold text-[#6E6C66]">→</span>
-        <img
-          src="./assets/items/gel.png"
-          alt="Гель"
-          className="w-6 h-6 sm:w-7 sm:h-7 object-contain pointer-events-none"
-          draggable={false}
-        />
-        <span className="font-mono-tabular text-[11px] font-bold text-[#6E6C66]">…→</span>
-        <img
-          src="./assets/items/heli.png"
-          alt="Вертолёт"
-          className="w-7 h-7 sm:w-8 sm:h-8 object-contain pointer-events-none"
-          draggable={false}
-        />
-        <span className="font-mono-tabular text-[11px] font-bold text-[#FF5A1F]">→</span>
-        <img
-          src="./assets/items/ps5.png"
-          alt="PS5"
-          className="w-7 h-7 sm:w-8 sm:h-8 object-contain pointer-events-none"
-          draggable={false}
-        />
-      </div>
+      {/* Layer 3: Foreground Crisp Tumbling Sock-Fall */}
+      <canvas
+        ref={frontCanvasRef}
+        className="absolute inset-0 z-30 w-full h-full pointer-events-none"
+      />
 
-      {/* Bottom Chunky CTA */}
-      <div className="mt-2 shrink-0">
+      {/* Layer 4: Dead-Center Tactile Keycap Play Button */}
+      <div className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none">
         <button
           type="button"
           onClick={onStart}
-          className="w-full h-[48px] sm:h-[52px] rounded-xl bg-[#FF5A1F] text-white font-bold text-[13.5px] sm:text-[15px] tracking-[0.03em] uppercase tactile-btn cursor-pointer"
+          className="pointer-events-auto px-11 h-[64px] sm:h-[70px] rounded-2xl bg-[#FF5A1F] text-white border-[2.5px] border-[#1B1C1E] shadow-[0_6px_0_#1B1C1E] active:translate-y-[4px] active:shadow-[0_2px_0_#1B1C1E] transition-transform duration-75 flex items-center gap-3 cursor-pointer"
           data-testid="start-play-button"
         >
-          СОБРАТЬ НОРМАЛЬНЫЙ ПОДАРОК
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M6 4.5v15a1 1 0 0 0 1.52.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 6 4.5z" />
+          </svg>
+          <span className="font-extrabold text-[20px] sm:text-[22px] tracking-[0.08em] uppercase leading-none">
+            ИГРАТЬ
+          </span>
         </button>
-
-        <div className="mt-1.5 flex items-center justify-center gap-3 text-[11px] sm:text-[12px] text-[#6E6C66] leading-tight">
-          {bestScore > 0 ? (
-            <>
-              <span className="font-mono-tabular font-semibold text-[#1B1C1E]">
-                РЕКОРД: {formatScore(bestScore)}
-                {hasWonPs5 ? ' · PS5' : hasWonHeli ? ' · ВЕРТОЛЁТ' : ''}
-              </span>
-              <span className="text-[#D8D4CA]">|</span>
-              <button
-                type="button"
-                onClick={onOpenPrizes}
-                className="font-mono-tabular font-semibold text-[#FF5A1F] uppercase tracking-[0.04em] cursor-pointer hover:underline"
-                data-testid="start-prizes-button"
-              >
-                ПРИЗЫ
-              </button>
-            </>
-          ) : (
-            <span>Розыгрыш консоли и гаджетов 24.02</span>
-          )}
-        </div>
       </div>
     </div>
   );
